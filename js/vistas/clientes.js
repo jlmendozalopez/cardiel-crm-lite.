@@ -84,7 +84,8 @@
           <div class="tit"><h1>${u.esc(c.nombre_cliente)}</h1>
             <div class="meta">${c.tipo_cliente ? `<span>${I("camion", 15)}${u.esc(c.tipo_cliente)}</span>` : ""}${c.ciudad_base ? `<span>${I("ubicacion", 15)}${u.esc(c.ciudad_base)}${c.estado ? ", " + u.esc(c.estado) : ""}</span>` : ""}
             ${c.tamano_flota_unidades ? `<span>${I("remolque", 15)}${u.num(c.tamano_flota_unidades)} unidades</span>` : ""}${c.rfc ? `<span>${I("numeral", 15)}${u.esc(c.rfc)}</span>` : ""}
-            ${c.condiciones_pago ? `<span>${I("dinero", 15)}${u.esc(c.condiciones_pago)}</span>` : ""}${c.fuente_web ? `<span>${I("externo", 15)}<a href="${u.esc(c.fuente_web)}" target="_blank" rel="noopener">Sitio</a></span>` : ""}</div></div>
+            ${c.condiciones_pago ? `<span>${I("dinero", 15)}${u.esc(c.condiciones_pago)}</span>` : ""}${c.fuente_web ? `<span>${I("externo", 15)}<a href="${u.esc(c.fuente_web)}" target="_blank" rel="noopener">Sitio</a></span>` : ""}
+            ${c.es_prospecto ? `<span class="insignia ambar">Prospecto (aún no es cliente)</span>` : ""}${c.canal ? `<span>${I("enlace", 15)}Llegó por ${u.esc(c.canal)}</span>` : ""}<span>${I("etiqueta", 15)}${u.esc(CRM.CODIGO_COT[c.codigo_cotizacion || "cardiel"])}</span></div></div>
           <div class="acciones"><button class="btn btn-sec" id="btn-editar">${I("editar", 16)}Editar</button><button class="btn btn-pri" id="btn-cot">${I("mas", 16)}Nueva cotización</button></div></div>
         <div class="datos-ficha">
           <div><small>Cotizado</small><b>${u.mxn(s.cotizado)}</b></div>
@@ -137,6 +138,8 @@
         <div class="campo"><label>Estado</label><input name="estado" value="${u.esc(e.estado || "")}"></div>
         <div class="campo"><label>Condiciones de pago</label><input name="condiciones_pago" list="dl-cp" data-cat="condiciones_pago" value="${u.esc(e.condiciones_pago || "")}"><datalist id="dl-cp">${db.cat("condiciones_pago").map((t) => `<option value="${u.esc(t)}">`).join("")}</datalist></div>
         <div class="campo"><label>No. de proveedor que nos asignó</label><input name="no_proveedor" value="${u.esc(e.no_proveedor ?? "")}"></div>
+        <div class="campo"><label>¿Por dónde llegó?</label><select name="canal" data-nativo>${u.opciones(CRM.db.cat("canal"), e.canal, "Sin registrar")}</select></div>
+        <div class="campo"><label>Código en sus cotizaciones</label><select name="codigo_cotizacion" data-nativo>${u.opciones(Object.entries(CRM.CODIGO_COT).map(([v, t]) => ({ v, t })), e.codigo_cotizacion || "cardiel")}</select></div>
         <div class="campo"><label>Teléfono</label><input name="telefono" value="${u.esc(e.telefono || "")}"></div>
         <div class="campo"><label>Sitio web</label><input name="fuente_web" value="${u.esc(e.fuente_web || "")}"></div>
         <div class="campo c-12"><label>Notas</label><textarea name="nota" rows="2">${u.esc(e.nota || "")}</textarea></div>

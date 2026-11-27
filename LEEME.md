@@ -24,6 +24,18 @@ Mientras no conectes la carpeta, el portal funciona igual y guarda en el navegad
 | Documentos | La **ingesta**: subir → ligar a productos → validar → el Cerebro lo usa como evidencia. |
 | Configuración | Datos que salen en el PDF, usuarios, respaldo e importación, reinicio de la demo. |
 
+## Novedades · Etapa 1 (encuesta de noviembre 2026)
+
+- **Quién ve qué:** cada usuario tiene puesto (Dirección, Ventas, Compras, Marketing, Administración). Ventas y Marketing no ven costo de compra, proveedor ni margen; solo Dirección cambia precios. Se cambia de usuario con el botón de arriba a la derecha.
+- **Precios:** nueva sección con precio, promoción y vigencia por pieza. Avisa lo que está por vencer; si ya venció, la cotización muestra «Consultar». Se carga desde Excel (columnas «Código CARDIEL» y «Precio»; opcionales «Promoción %» y «Vigente hasta»).
+- **Proceso comercial de 5 etapas:** Prospección → Diagnóstico / levantamiento → Cotización → Seguimiento → Cierre, con «Nuevo prospecto», canal por el que llegó y días de ciclo.
+- **Catálogo:** separado por línea (Remolques y dollies / Diésel / tracto), número original y equivalentes, camión y motor, foto aprobada, existencia, glosario regional («también le dicen») y baja de piezas descontinuadas.
+- **Cerebro:** busca por motor o camión («filtro de aceite para DD15») y por nombre regional; muestra primero la foto y el resumen técnico.
+- **PDF:** número de parte en su propia columna (según lo que elija cada cliente), importe con letra, opción en dólares y hoja de fotos opcional. Envío por correo además de WhatsApp.
+- **Inicio:** tablero según el puesto, selector de mes, «Excel del mes» y el indicador «Tiempo para cotizar».
+
+Los precios, existencias, canales y prospectos de ejemplo son **de demostración**. Al abrir el portal, los datos guardados de versiones anteriores se actualizan solos (`js/migracion.js`), sin borrar nada.
+
 ## El ciclo que demuestra
 
 1. Llega una solicitud → el vendedor pregunta al Cerebro.

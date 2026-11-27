@@ -4,3 +4,9 @@ node_modules/
 Thumbs.db
 desktop.ini
 .DS_Store
+.vercel
+.env*
+
+# Archivos con datos reales de CARDIEL (no subir)
+*.xls
+*.xlsx

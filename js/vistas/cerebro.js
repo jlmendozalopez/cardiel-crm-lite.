@@ -5,7 +5,7 @@
   CRM.vistas = CRM.vistas || {};
   const sesion = { mensajes: [], contexto: { id_cliente: "", unidad_tipo: "" }, imagen: null };
 
-  const EJEMPLOS = ["Buje trifuncional Hendrickson 7/8", "S-24691", "Balatas para Cascadia", "Necesito una pieza para remolque"];
+  const EJEMPLOS = ["Buje trifuncional Hendrickson 7/8", "S-24691", "Filtro de aceite para DD15", "Ojo de tiro para dolly", "Necesito una pieza para remolque"];
 
   CRM.vistas.cerebro = {
     render(cont) {
@@ -212,6 +212,7 @@
       ...it.marcas.map((x) => `<span class="insignia azul">${I("etiqueta", 12)}${u.esc(x)}</span>`),
       ...it.medidas.map((x) => `<span class="insignia borde">${u.esc(x)}</span>`),
       ...it.numeros.map((x) => `<span class="insignia ambar">${I("numeral", 12)}${u.esc(x)}</span>`),
+      ...(it.regionales || []).map((x) => `<span class="insignia verde" title="Del glosario regional">${I("ubicacion", 12)}${u.esc(x)}</span>`),
     ].join("");
     const nCand = r.candidatos.length;
     const pasos = [
@@ -261,12 +262,24 @@
     const pct = Math.round(c.cobertura * 100);
     const porque = [...new Set(c.hits.map((h) => CRM.cerebro.ETIQUETA[h.campo]))];
     const precioRef = a.ultimaCliente || a.ultima;
+    const v = db.precioVigente(p.id_producto), est = db.ESTADO_PRECIO[v.estado];
+    const regionales = db.glosarioDe(p.id_producto);
+    const aplica = [...(p.camiones || []), ...(p.motores || [])];
+    const resumen = [
+      p.tipo_aplicacion ? ["Para qué es", u.esc(p.tipo_aplicacion)] : null,
+      aplica.length ? ["Camión / motor", aplica.map((x) => `<span class="insignia borde">${u.esc(x)}</span>`).join(" ")] : p.aplicacion ? ["Aplicación", u.esc(p.aplicacion.slice(0, 140)) + (p.aplicacion.length > 140 ? "…" : "")] : null,
+      p.tipo_refaccion ? ["Tipo", u.esc(p.tipo_refaccion)] : null,
+      ["Precio vigente", v.precio !== null ? `<b>${u.mxn(v.precio)}</b> <span class="insignia ${est.c}">${est.t}${v.estado === "por_vencer" ? " · " + u.fFecha(v.hasta).replace(/ \d{4}$/, "") : ""}</span>` : `<span class="insignia ${est.c}">${est.t}</span>`],
+      ["Existencia", p.existencia === null || p.existencia === undefined ? `<span class="tenue">Sin dato</span>` : p.existencia > 0 ? `<b>${p.existencia} pz</b>` : `<span class="insignia ambar">Sin existencia</span>`],
+      regionales.length ? ["También le dicen", regionales.map((g) => `${u.esc(g.termino)}${g.region ? ` <span class="tenue">(${u.esc(g.region)})</span>` : ""}`).join(", ")] : null,
+    ].filter(Boolean);
     return `<div class="candidato ${i === 0 ? "top" : ""}">
       <div class="cand-cab">
-        <div class="cand-img">${c.imagen ? `<img src="${u.esc(c.imagen)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(document.createRange().createContextualFragment(CRM.icono('catalogo',26)))">` : I("catalogo", 26)}</div>
+        <div class="cand-img grande">${c.imagen ? `<img src="${u.esc(c.imagen)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(document.createRange().createContextualFragment(CRM.icono('catalogo',26)))">` : I("catalogo", 26)}</div>
         <div class="cand-tit"><div class="rango">${i === 0 ? "Candidato principal" : "Alternativa " + i}</div>
           <h3>${marcar(p.descripcion_original, c.hits)}</h3>
-          <div class="chips"><span class="insignia marino">CARDIEL ${u.esc(p.no_parte_cardiel || "—")}</span>${p.numero_parte_fabricante ? `<span class="insignia azul">${u.esc(p.fabricante || p.marca_comercial || "Fabricante")} ${u.esc(p.numero_parte_fabricante)}</span>` : `<span class="insignia rojo">Sin número de fabricante</span>`}<span class="insignia">${u.esc(p.segmento_origen || "")}</span>${c.otrosSegmentos.length ? `<span class="insignia borde">También en ${u.esc(c.otrosSegmentos.join(", "))}</span>` : ""}</div>
+          <div class="chips"><span class="insignia marino">CARDIEL ${u.esc(p.no_parte_cardiel || "—")}</span>${p.numero_parte_fabricante ? `<span class="insignia azul">${u.esc(p.fabricante || p.marca_comercial || "Fabricante")} ${u.esc(p.numero_parte_fabricante)}</span>` : `<span class="insignia rojo">Sin número de fabricante</span>`}<span class="insignia">${u.esc(db.linea(p))}</span>${c.otrosSegmentos.length ? `<span class="insignia borde">También en ${u.esc(c.otrosSegmentos.join(", "))}</span>` : ""}</div>
+          <dl class="resumen-cand">${resumen.map(([k, x]) => `<div><dt>${k}</dt><dd>${x}</dd></div>`).join("")}</dl>
         </div>
         <div class="confianza conf-${c.confianza}"><b>Confianza ${c.confianza} · ${pct}%</b><div class="barrita"><i style="width:${pct}%"></i></div></div>
       </div>
@@ -280,17 +293,16 @@
         <div><h4>${I("escudo", 13)}Evidencia</h4>
           <ul class="evidencia">${c.evidencia.map((e) => `<li>${I(e.origen === "CARDIEL" ? "base" : "documentos", 14)}<div>${e.url ? `<a href="${u.esc(e.url)}" target="_blank" rel="noopener">${u.esc(e.nombre)}</a>` : u.esc(e.nombre)}<small><span class="insignia ${e.origen === "CARDIEL" ? "marino" : e.origen === "Fabricante" ? "azul" : ""}" style="font-size:10px;padding:0 6px">${u.esc(e.origen)}</span> ${u.esc(e.ubicacion || "")} ${e.que ? "· " + u.esc(e.que) : ""}</small></div></li>`).join("") || `<li class="tenue">Sin fuente registrada.</li>`}</ul>
         </div>
-        <div><h4>${I("historial", 13)}Antecedentes comerciales</h4>
+        <div><h4>${I("historial", 13)}Cotizaciones anteriores</h4>
           <dl class="dl dl-ancho">
             <dt>Cotizado</dt><dd>${a.vecesCotizado} veces · ${a.vecesGanado} ganadas</dd>
             ${precioRef ? `<dt>${a.ultimaCliente ? "Último a este cliente" : "Último precio"}</dt><dd>${u.mxn(precioRef.precio_unitario)} <span class="tenue" style="font-weight:500">· ${u.fFecha(precioRef.cot.fecha)} · <a href="#/cotizaciones/${precioRef.id_cotizacion}">${precioRef.id_cotizacion}</a></span></dd>` : ""}
             ${a.ultima && a.ultimaCliente && a.ultima !== a.ultimaCliente ? `<dt>Último general</dt><dd>${u.mxn(a.ultima.precio_unitario)} <span class="tenue" style="font-weight:500">· ${u.esc(db.nombreCliente(a.ultima.cot.id_cliente))}</span></dd>` : ""}
-            ${p.precio_lista ? `<dt>Precio de lista</dt><dd>${u.mxn(p.precio_lista)}</dd>` : ""}
           </dl>
-          <details class="interno"><summary>${I("candado", 14)}Proveedor y costo (interno) ${I("chev-abajo", 14)}</summary>
+          ${CRM.puede("ver_costos") ? `<details class="interno"><summary>${I("candado", 14)}Proveedor y costo (interno) ${I("chev-abajo", 14)}</summary>
             <dl class="dl">${a.ultimaCompra ? `<dt>Último proveedor</dt><dd>${u.esc(db.nombreProveedor(a.ultimaCompra.oc.id_proveedor))}</dd><dt>Último costo</dt><dd>${u.mxn(a.ultimaCompra.costo_unitario)} <span class="tenue" style="font-weight:500">· ${u.fFecha(a.ultimaCompra.oc.fecha)}</span></dd>` : `<dt>Proveedor</dt><dd class="tenue">Sin compras registradas</dd>`}</dl>
-          </details>
-          <div class="advertencia">${I("alerta", 16)}<span>Precio y proveedor son históricos. Confirma precio vigente y disponibilidad antes de cotizar.</span></div>
+          </details>` : ""}
+          <div class="advertencia">${I("info", 16)}<span>${v.precio !== null ? "Para cotizar se usa el precio vigente de la lista." : "Sin precio vigente: consulta a Dirección antes de cotizar."} Confirma disponibilidad y tiempo de entrega.</span></div>
         </div>
       </div>
       ${c.avisoPendiente ? `<div class="advertencia" style="margin:0 16px 12px">${I("info", 16)}<span>Hay una solicitud real parecida que no coincide con este artículo. Confirma con el cliente antes de cotizar.</span></div>` : ""}
@@ -312,7 +324,7 @@
       catch (e) { u.modal({ titulo: "Mensaje para el cliente", ancho: 520, cuerpo: `<p class="texto-modal">Selecciónalo y cópialo:</p><textarea class="entrada mt-8" style="height:160px;padding:10px" readonly aria-label="Mensaje para el cliente">${u.esc(b.dataset.copiar)}</textarea>`, acciones: [{ texto: "Cerrar" }] }); }
     }));
     u.$$("[data-solicitud]", raiz).forEach((b) => b.addEventListener("click", () => {
-      sessionStorage.setItem("cardiel_precot", JSON.stringify({ id_cliente: b.dataset.cli, unidad_tipo: b.dataset.uni, libre: b.dataset.solicitud, etapa: "solicitud" }));
+      sessionStorage.setItem("cardiel_precot", JSON.stringify({ id_cliente: b.dataset.cli, unidad_tipo: b.dataset.uni, libre: b.dataset.solicitud, etapa: "diagnostico" }));
       CRM.ir("cotizaciones/nueva");
     }));
   }

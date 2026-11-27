@@ -9,7 +9,7 @@ window.CRM = window.CRM || {};
   const CLAVE_LOCAL = "cardiel_crm_lite_v1";
   const TABLAS = ["productos", "clientes", "cotizaciones", "detalle_cotizacion", "proveedores", "compras", "detalle_compra",
     "fuentes", "observaciones", "numeros_parte", "lineas_sin_match", "imagenes", "unidades", "contactos", "actividades",
-    "documentos", "usuarios", "config", "consultas"];
+    "documentos", "usuarios", "config", "consultas", "precios", "glosario"];
 
   const db = { modo: "navegador", t: {}, carpeta: null, carpetaGuardada: false, soportaCarpeta: "showDirectoryPicker" in window };
 
@@ -88,6 +88,8 @@ window.CRM = window.CRM || {};
 
   function completar() {
     for (const n of TABLAS) if (db.t[n] === undefined) db.t[n] = n === "config" ? {} : [];
+    /* Actualiza datos guardados con versiones anteriores (agrega lo nuevo, no borra nada). */
+    if (db.migrar && db.migrar()) setTimeout(() => db.guardar(...TABLAS), 0);
   }
 
   const pendientes = new Set();
@@ -180,15 +182,62 @@ window.CRM = window.CRM || {};
   db.lineasCot = (id) => db.por("detalle_cotizacion", "id_cotizacion", id);
   db.totalCot = (c) => c.total_sin_iva ?? u.suma(db.lineasCot(c.id_cotizacion), (l) => l.subtotal);
 
+  /* Proceso comercial (como lo trabaja ventas): Prospección → Diagnóstico → Cotización → Seguimiento → Cierre.
+     Cierre agrupa ganadas, perdidas y sin respuesta. */
   db.ETAPAS = [
-    { id: "solicitud", t: "Solicitud", abierta: true },
-    { id: "cotizada", t: "Cotizada", abierta: true },
-    { id: "seguimiento", t: "En seguimiento", abierta: true },
-    { id: "ganada", t: "Ganada" },
-    { id: "perdida", t: "Perdida" },
-    { id: "sin_respuesta", t: "Sin respuesta" },
+    { id: "prospeccion", t: "Prospección", abierta: true, fase: "prospeccion" },
+    { id: "diagnostico", t: "Diagnóstico / levantamiento", abierta: true, fase: "diagnostico" },
+    { id: "cotizada", t: "Cotización", abierta: true, fase: "cotizada" },
+    { id: "seguimiento", t: "Seguimiento", abierta: true, fase: "seguimiento" },
+    { id: "ganada", t: "Ganada", fase: "cierre" },
+    { id: "perdida", t: "Perdida", fase: "cierre" },
+    { id: "sin_respuesta", t: "Sin respuesta", fase: "cierre" },
   ];
-  db.etapa = (id) => db.ETAPAS.find((e) => e.id === id) || db.ETAPAS[1];
+  db.FASES = [
+    { id: "prospeccion", t: "Prospección", ayuda: "Alguien se interesó o lo contactaste" },
+    { id: "diagnostico", t: "Diagnóstico / levantamiento", corto: "Diagnóstico", ayuda: "Interés real: pidió cotizar y se da de alta como cliente" },
+    { id: "cotizada", t: "Cotización", ayuda: "Ya se le mandó la cotización" },
+    { id: "seguimiento", t: "Seguimiento", ayuda: "Esperando respuesta del cliente" },
+    { id: "cierre", t: "Cierre", ayuda: "Ganada, perdida o sin respuesta" },
+  ];
+  const ALIAS_ETAPA = { solicitud: "diagnostico" };
+  db.etapa = (id) => db.ETAPAS.find((e) => e.id === (ALIAS_ETAPA[id] || id)) || db.ETAPAS[2];
+  db.fase = (c) => db.etapa(c.etapa).fase;
+  /* Fecha en que se cerró (para medir el ciclo). En las históricas: la actividad de ganada/perdida o la última actividad. */
+  db.fechaCierre = (c) => {
+    if (db.abierta(c)) return null;
+    if (c.fecha_cierre) return c.fecha_cierre;
+    const a = db.por("actividades", "id_cotizacion", c.id_cotizacion).filter((x) => x.tipo === "ganada" || x.tipo === "perdida");
+    return a.reduce((m, x) => (x.fecha > m ? x.fecha : m), "") || db.ultimaActividad(c);
+  };
+  db.inicio = (c) => c.fecha_solicitud || c.creado_en || c.fecha;
+  /* Días del ciclo completo: de que llegó a que se cerró. */
+  db.diasCiclo = (c) => { const f = db.fechaCierre(c), i = db.inicio(c); return f && i ? Math.max(0, Math.round((u.fecha(f) - u.fecha(i)) / 864e5)) : null; };
+  /* Días que tardó en cotizarse: de la solicitud a la cotización. */
+  db.diasCotizar = (c) => (c.fecha_solicitud && c.fecha && !["prospeccion", "diagnostico"].includes(db.fase(c)) ? Math.max(0, Math.round((u.fecha(c.fecha) - u.fecha(c.fecha_solicitud)) / 864e5)) : null);
+
+  /* ── Precios gobernados: un precio vigente por pieza, con vigencia y promoción. Solo Dirección los cambia. ── */
+  db.diasAvisoPrecio = () => db.config().dias_aviso_precio || 15;
+  db.preciosDe = (idp) => u.ordenar(db.por("precios", "id_producto", idp), (x) => (x.vigente_desde || "") + x.id_precio, true);
+  db.precioVigente = (idp) => {
+    const hoy = u.hoyISO();
+    const r = db.preciosDe(idp).find((x) => !x.vigente_desde || x.vigente_desde <= hoy);
+    if (!r || !(r.precio > 0)) return { estado: "sin_precio", precio: null, registro: null };
+    const promo = Number(r.promocion_pct) || 0;
+    const final = Math.round(r.precio * (1 - promo / 100) * 100) / 100;
+    const dias = r.vigente_hasta ? Math.round((u.fecha(r.vigente_hasta) - u.hoy()) / 864e5) : null;
+    const estado = dias === null ? "vigente" : dias < 0 ? "vencido" : dias <= db.diasAvisoPrecio() ? "por_vencer" : "vigente";
+    return { estado, precio: estado === "vencido" ? null : final, base: r.precio, promo, dias, hasta: r.vigente_hasta, desde: r.vigente_desde, registro: r };
+  };
+  db.ESTADO_PRECIO = { vigente: { t: "Vigente", c: "verde" }, por_vencer: { t: "Por vencer", c: "ambar" }, vencido: { t: "Vencido · consultar", c: "rojo" }, sin_precio: { t: "Sin precio", c: "borde" } };
+  db.tipoCambio = () => Number(db.config().tipo_cambio) || 18;
+
+  /* Línea de negocio de cada pieza: así cada vendedor ve primero su catálogo. */
+  db.LINEAS = ["Remolques y dollies", "Diésel / tracto"];
+  db.linea = (p) => p.linea || (p.segmento_origen === "Refacciones para tracto" ? "Diésel / tracto" : "Remolques y dollies");
+
+  /* Cómo le dicen a la pieza en otras zonas (glosario regional). */
+  db.glosarioDe = (idp) => db.por("glosario", "id_producto", idp);
   db.abierta = (c) => !!db.etapa(c.etapa).abierta;
 
   db.ultimaActividad = (c) => {
@@ -215,7 +264,7 @@ window.CRM = window.CRM || {};
   /* Antecedentes comerciales de un producto: lo cotizado y lo comprado. */
   db.antecedentes = (idProducto, idCliente) => {
     const lineas = db.por("detalle_cotizacion", "id_producto", idProducto).map((l) => ({ ...l, cot: db.cotizacion(l.id_cotizacion) }))
-      .filter((l) => l.cot).sort((a, b) => (b.cot.fecha || "").localeCompare(a.cot.fecha || ""));
+      .filter((l) => l.cot && !["prospeccion", "diagnostico"].includes(db.fase(l.cot))).sort((a, b) => (b.cot.fecha || "").localeCompare(a.cot.fecha || ""));
     const compras = db.por("detalle_compra", "id_producto", idProducto).map((l) => ({ ...l, oc: db.uno("compras", "id_compra", l.id_compra) }))
       .filter((l) => l.oc).sort((a, b) => (b.oc.fecha || "").localeCompare(a.oc.fecha || ""));
     const delCliente = idCliente ? lineas.filter((l) => l.cot.id_cliente === idCliente) : [];

@@ -12,11 +12,23 @@
     { ruta: "clientes", t: "Clientes", ico: "clientes" },
     { grupo: "Conocimiento" },
     { ruta: "catalogo", t: "Catálogo", ico: "catalogo" },
-    { ruta: "proveedores", t: "Proveedores y compras", ico: "proveedor" },
+    { ruta: "precios", t: "Precios", ico: "dinero", cuenta: () => (CRM.puede("editar_precios") ? db.t.productos.filter((p) => p.activo !== false && ["por_vencer", "vencido"].includes(db.precioVigente(p.id_producto).estado)).length : 0) },
+    { ruta: "proveedores", t: "Proveedores y compras", ico: "proveedor", permiso: "ver_proveedores" },
     { ruta: "documentos", t: "Documentos", ico: "documentos", cuenta: () => db.t.documentos.filter((d) => d.estado === "pendiente").length },
     { grupo: "Sistema" },
     { ruta: "configuracion", t: "Configuración", ico: "ajustes" },
   ];
+
+  /* Quién ve qué. Ventas y Marketing no ven costo de compra, proveedor ni margen; solo Dirección cambia precios. */
+  const PERMISOS = {
+    "Dirección": ["ver_costos", "ver_proveedores", "editar_precios", "editar_catalogo"],
+    "Compras": ["ver_costos", "ver_proveedores", "editar_catalogo"],
+    "Administración": ["ver_costos", "ver_proveedores"],
+    "Ventas": ["editar_catalogo"],
+    "Marketing": ["editar_catalogo"],
+  };
+  CRM.ROLES = Object.keys(PERMISOS);
+  CRM.puede = (permiso) => (PERMISOS[CRM.usuario().rol] || []).includes(permiso);
 
   CRM.usuario = () => {
     let id = null;
@@ -25,7 +37,7 @@
   };
 
   function pintarMenu(actual) {
-    u.$("#nav").innerHTML = MENU.map((m) => {
+    u.$("#nav").innerHTML = MENU.filter((m) => !m.permiso || CRM.puede(m.permiso)).map((m) => {
       if (m.grupo) return `<div class="nav-grupo">${u.esc(m.grupo)}</div>`;
       const n = m.cuenta ? m.cuenta() : 0;
       return `<a href="#/${m.ruta}" class="${actual === m.ruta ? "activo" : ""}">${I(m.ico, 19)}<span>${u.esc(m.t)}</span>${
@@ -60,8 +72,8 @@
 
   function navegar() {
     const { vista, params } = rutaActual();
-    const v = CRM.vistas[vista] || CRM.vistas.inicio;
     const item = MENU.find((m) => m.ruta === vista) || MENU[1];
+    const v = item.permiso && !CRM.puede(item.permiso) ? CRM.vistas.sinPermiso : CRM.vistas[vista] || CRM.vistas.inicio;
     document.title = `${item.t} · CARDIEL`;
     u.$("#btn-nueva").classList.toggle("oculto", vista === "cotizaciones");
     pintarMenu(vista);
@@ -79,6 +91,12 @@
     if (!primeraVista && !cont.contains(document.activeElement)) cont.focus({ preventScroll: true });
     primeraVista = false;
   }
+
+  CRM.vistas.sinPermiso = {
+    render(cont) {
+      cont.innerHTML = `<div class="tarjeta vacio">${I("candado", 28)}<b>Esta sección no está disponible para tu puesto.</b><p>Si la necesitas, pídele acceso a Dirección. <a href="#/inicio">Volver a Inicio</a></p></div>`;
+    },
+  };
 
   /* ── Búsqueda global ─────────────────────────────────────── */
   function buscarGlobal(q) {
@@ -114,7 +132,8 @@
     u.modal({
       titulo: "Usuario activo", ancho: 420,
       cuerpo: `<p class="texto-modal">Quien registra cotizaciones, seguimientos y validaciones.</p><div class="campos mt-16"><div class="campo c-12"><label>Usuario</label><select name="id">${
-        u.opciones(db.t.usuarios.map((x) => ({ v: x.id_usuario, t: `${x.nombre} · ${x.puesto || x.rol}` })), actual.id_usuario)}</select></div></div>`,
+        u.opciones(db.t.usuarios.map((x) => ({ v: x.id_usuario, t: `${x.nombre} · ${x.puesto || x.rol}` })), actual.id_usuario)}</select></div></div>
+        <p class="tenue mt-8" style="font-size:12px">Cada puesto ve su propio tablero. Ventas y Marketing no ven costos, proveedores ni márgenes; solo Dirección cambia precios.</p>`,
       acciones: [{ texto: "Cancelar" }, { texto: "Cambiar", clase: "btn-pri", fn: (m) => {
         try { localStorage.setItem("cardiel_usuario", u.$("[name=id]", m).value); } catch (e) { /* */ }
         pintarUsuario(); u.aviso("Usuario cambiado"); navegar();

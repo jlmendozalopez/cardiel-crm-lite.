@@ -100,6 +100,8 @@
               <div class="campo"><label>Teléfonos de firma (separados por coma)</label><input name="firma_telefonos" value="${u.esc((c.firma_telefonos || []).join(", "))}"></div>
               <div class="campo c-3"><label>IVA</label><input type="number" step="0.01" name="iva" value="${c.iva ?? 0.16}"></div>
               <div class="campo c-3"><label>Días para alerta de seguimiento</label><input type="number" min="1" name="dias_alerta_seguimiento" value="${c.dias_alerta_seguimiento ?? 3}"></div>
+              <div class="campo c-3"><label>Tipo de cambio (USD)</label><input type="number" step="0.01" min="1" name="tipo_cambio" value="${c.tipo_cambio ?? 18}" ${CRM.puede("editar_precios") ? "" : "readonly title=\"Solo Dirección\""}></div>
+              <div class="campo c-3"><label>Avisar precios a vencer (días)</label><input type="number" min="1" name="dias_aviso_precio" value="${c.dias_aviso_precio ?? 15}" ${CRM.puede("editar_precios") ? "" : "readonly title=\"Solo Dirección\""}></div>
             </div><div class="acciones mt-16"><button class="btn btn-pri" id="btn-guardar-emp">${I("guardar", 16)}Guardar</button></div></div>
           </div>
           <div style="display:flex;flex-direction:column;gap:16px">
@@ -124,6 +126,7 @@
         const f = u.leerForm(u.$("#form-empresa"));
         f.firma_telefonos = String(f.firma_telefonos || "").split(",").map((x) => x.trim()).filter(Boolean);
         f.iva = Number(f.iva) || 0; f.dias_alerta_seguimiento = Number(f.dias_alerta_seguimiento) || 3;
+        f.tipo_cambio = Number(f.tipo_cambio) || db.tipoCambio(); f.dias_aviso_precio = Number(f.dias_aviso_precio) || 15;
         Object.assign(db.t.config, f); db.guardar("config"); u.aviso("Configuración guardada");
       });
       u.$("#btn-exportar").addEventListener("click", () => db.exportar());
@@ -139,7 +142,7 @@
         db.reiniciar(); u.aviso("Datos de demostración restaurados"); this.render(cont); CRM.refrescarMenu();
       });
       u.$("#btn-usuario").addEventListener("click", () => u.modal({ titulo: "Agregar usuario", ancho: 480,
-        cuerpo: `<div class="campos"><div class="campo c-12"><label>Nombre</label><input name="nombre"></div><div class="campo"><label>Rol</label><select name="rol">${u.opciones(["Ventas", "Dirección", "Compras", "Almacén"])}</select></div><div class="campo"><label>Puesto</label><input name="puesto"></div></div>`,
+        cuerpo: `<div class="campos"><div class="campo c-12"><label>Nombre</label><input name="nombre"></div><div class="campo"><label>Rol</label><select name="rol">${u.opciones(CRM.ROLES)}</select></div><div class="campo"><label>Puesto</label><input name="puesto"></div></div>`,
         acciones: [{ texto: "Cancelar" }, { texto: "Agregar", clase: "btn-pri", fn: (m) => {
           const f = u.leerForm(m); if (!f.nombre) { u.aviso("Escribe el nombre", "error"); return false; }
           db.t.usuarios.push({ id_usuario: u.siguienteId(db.t.usuarios, "id_usuario", "US", 2), ...f }); db.guardar("usuarios"); u.aviso("Usuario agregado"); this.render(cont);

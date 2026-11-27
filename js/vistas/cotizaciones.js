@@ -5,6 +5,9 @@
   CRM.vistas = CRM.vistas || {};
   const filtros = { q: "", cliente: "", periodo: "365", pagina: 1, vista: sessionStorage.getItem("cardiel_vista_cot") || (matchMedia("(max-width: 860px)").matches ? "lista" : "tablero") };
 
+  /* Qué número de parte ve cada cliente en su cotización (se elige en la ficha del cliente). */
+  CRM.CODIGO_COT = { cardiel: "Solo código CARDIEL", fabricante: "Solo número del fabricante", ambos: "Código CARDIEL y número del fabricante" };
+
   CRM.vistas.cotizaciones = {
     render(cont, params) {
       if (params[0]) return editor(cont, params[0]);
@@ -19,6 +22,7 @@
         <div class="acciones">
           <div class="segmentado"><button data-vista="tablero" class="${filtros.vista === "tablero" ? "activo" : ""}">${I("tablero", 15)}Tablero</button><button data-vista="lista" class="${filtros.vista === "lista" ? "activo" : ""}">${I("lista", 15)}Lista</button></div>
           <button class="btn btn-sec" id="btn-csv" title="Descarga en Excel lo que estás viendo, con los filtros aplicados">${I("descargar", 16)}Excel</button>
+          <button class="btn btn-sec" id="btn-prospecto" title="Alguien se interesó o lo contactaste: regístralo en Prospección">${I("usuario", 16)}Nuevo prospecto</button>
           <a class="btn btn-pri" href="#/cotizaciones/nueva">${I("mas", 16)}Nueva cotización</a>
         </div></div>
       <div class="tarjeta">
@@ -36,6 +40,7 @@
     u.$("#f-periodo").addEventListener("change", (e) => { filtros.periodo = e.target.value; filtros.pagina = 1; pintar(); });
     u.$$("[data-vista]").forEach((b) => b.addEventListener("click", () => { filtros.vista = b.dataset.vista; sessionStorage.setItem("cardiel_vista_cot", filtros.vista); lista(cont); }));
     u.$("#btn-csv").addEventListener("click", () => exportarExcel(filtradas()));
+    u.$("#btn-prospecto").addEventListener("click", () => CRM.nuevoProspecto(() => lista(cont)));
     pintar();
   }
 
@@ -57,12 +62,13 @@
     const cots = filtradas();
     u.$("#f-conteo").textContent = `${cots.length} cotizaciones`;
     const zona = u.$("#zona-cot");
-    zona.innerHTML = `<div class="kanban">${db.ETAPAS.map((e) => {
-      const lista = u.ordenar(cots.filter((c) => c.etapa === e.id), (c) => c.fecha + c.id_cotizacion, true);
-      const visibles = e.abierta ? lista : lista.slice(0, 25);
+    zona.innerHTML = `<div class="kanban">${db.FASES.map((e) => {
+      const lista = u.ordenar(cots.filter((c) => db.fase(c) === e.id), (c) => (db.fechaCierre(c) || c.fecha) + c.id_cotizacion, true);
+      const visibles = e.id !== "cierre" ? lista : lista.slice(0, 25);
+      const ganadas = e.id === "cierre" ? lista.filter((c) => c.etapa === "ganada").length : 0;
       return `<div class="columna" data-etapa="${e.id}">
-        <div class="columna-cab"><h4>${e.t}<span class="monto">${u.mxnCorto(u.suma(lista, db.totalCot))}</span></h4><span class="n">${lista.length}</span></div>
-        <div class="columna-cuerpo">${visibles.map(tarjeta).join("") || `<p class="columna-vacia">Sin cotizaciones</p>`}
+        <div class="columna-cab" title="${u.esc(e.ayuda)}"><h4>${e.t}<span class="monto">${e.id === "cierre" ? `${ganadas} ganadas · ${lista.length - ganadas} no` : e.id === "prospeccion" ? u.esc(e.ayuda) : u.mxnCorto(u.suma(lista, db.totalCot))}</span></h4><span class="n">${lista.length}</span></div>
+        <div class="columna-cuerpo">${visibles.map(tarjeta).join("") || `<p class="columna-vacia">${e.id === "prospeccion" ? "Sin prospectos. Usa «Nuevo prospecto»." : "Vacía"}</p>`}
         ${lista.length > visibles.length ? `<a class="mas-tarjetas" href="#" data-ver-lista>Ver ${lista.length - visibles.length} más en la lista</a>` : ""}</div></div>`;
     }).join("")}</div>`;
     u.$$(".tarjeta-cot", zona).forEach((t) => {
@@ -77,21 +83,40 @@
     u.$$("[data-ver-lista]", zona).forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); filtros.vista = "lista"; sessionStorage.setItem("cardiel_vista_cot", "lista"); lista(u.$("#contenido")); }));
   }
 
+  /* Tarjeta sencilla: empresa, lo que pidió y la fecha (como la guía de ventas). */
   function tarjeta(c) {
     const l = db.lineasCot(c.id_cotizacion);
     const seg = db.requiereSeguimiento(c);
     const d = seg ? u.dias(db.ultimaActividad(c)) : 0;
+    const cierre = db.fase(c) === "cierre";
+    const f = cierre ? db.fechaCierre(c) || c.fecha : c.fecha;
+    const ciclo = cierre ? db.diasCiclo(c) : null;
+    const total = db.totalCot(c);
+    const cli = db.cliente(c.id_cliente) || {};
     return `<a class="tarjeta-cot" href="#/cotizaciones/${c.id_cotizacion}" draggable="true" data-id="${c.id_cotizacion}">
-      <div class="fila1"><span>${c.id_cotizacion}</span><span>${String(c.fecha || "").startsWith(String(new Date().getFullYear())) ? u.fFecha(c.fecha).replace(/ \d{4}$/, "") : u.fFecha(c.fecha)}</span></div>
-      <div class="cli">${u.esc(db.nombreCliente(c.id_cliente))}</div>
+      <div class="cli">${u.esc(db.nombreCliente(c.id_cliente))}${cli.es_prospecto ? ` <span class="insignia borde" style="font-size:10px">prospecto</span>` : ""}</div>
       <div class="desc">${u.esc(l[0] ? l[0].descripcion_documento : "Sin partidas")}${l.length > 1 ? ` +${l.length - 1}` : ""}</div>
-      <div class="fila3"><span class="total">${u.mxn(db.totalCot(c))}</span>${seg ? `<span class="alerta-seg" title="${d} días sin movimiento">${I("reloj", 13)}${d} d</span>` : ""}${c.etapa === "perdida" && c.motivo_perdida ? `<span class="motivo">${u.esc(c.motivo_perdida)}</span>` : ""}</div>
+      <div class="fila1"><span>${String(f || "").startsWith(String(new Date().getFullYear())) ? u.fFecha(f).replace(/ \d{4}$/, "") : u.fFecha(f)}${ciclo !== null ? ` · ciclo ${ciclo} d` : ""}</span><span>${c.canal && db.fase(c) === "prospeccion" ? u.esc(c.canal) : c.id_cotizacion}</span></div>
+      <div class="fila3">${total ? `<span class="total">${u.mxn(total)}</span>` : "<span></span>"}${cierre ? `<span class="insignia etapa-${c.etapa}">${db.etapa(c.etapa).t}</span>` : ""}${seg ? `<span class="alerta-seg" title="${d} días sin movimiento">${I("reloj", 13)}${d} d</span>` : ""}${c.etapa === "perdida" && c.motivo_perdida ? `<span class="motivo">${u.esc(c.motivo_perdida)}</span>` : ""}</div>
     </a>`;
   }
 
+  /* Al soltar en «Cierre» se pregunta cómo terminó. */
   function moverEtapa(id, etapa, alTerminar) {
     const c = db.cotizacion(id);
-    if (!c || c.etapa === etapa) return;
+    if (!c) return;
+    if (etapa === "cierre") {
+      if (db.fase(c) === "cierre") return;
+      const md = u.modal({ titulo: `¿Cómo terminó ${db.nombreCliente(c.id_cliente)}?`, ancho: 460,
+        cuerpo: `<div class="opciones-pieza">
+          <button type="button" class="opcion-pieza" data-cierre="ganada"><b>${I("check-circulo", 16)} Ganada</b><small>Nos compró</small></button>
+          <button type="button" class="opcion-pieza" data-cierre="perdida"><b>${I("x-circulo", 16)} Perdida</b><small>Dijo que no (precio, tiempo, otro proveedor…)</small></button>
+          <button type="button" class="opcion-pieza" data-cierre="sin_respuesta"><b>${I("reloj", 16)} Sin respuesta</b><small>Dejó de contestar</small></button></div>`,
+        acciones: [{ texto: "Cancelar" }],
+        alAbrir: (m) => u.$$("[data-cierre]", m).forEach((b) => b.addEventListener("click", () => { md.cerrar(); setTimeout(() => moverEtapa(id, b.dataset.cierre, alTerminar), 160); })) });
+      return;
+    }
+    if (c.etapa === etapa) return;
     if (etapa === "perdida") {
       const md = u.modal({ titulo: `¿Por qué se perdió ${id}?`, ancho: 480,
         cuerpo: `<div class="campo"><label for="m-nota">Comentario (opcional)</label><input id="m-nota" name="nota" placeholder="Ej. Lo consiguió más barato con otro"></div>
@@ -104,9 +129,10 @@
   }
 
   function aplicar(c, etapa, motivo, nota, alTerminar) {
-    const previo = { etapa: c.etapa, motivo_perdida: c.motivo_perdida, proximo_seguimiento: c.proximo_seguimiento };
+    const previo = { etapa: c.etapa, motivo_perdida: c.motivo_perdida, proximo_seguimiento: c.proximo_seguimiento, fecha_cierre: c.fecha_cierre };
     c.etapa = etapa;
     c.motivo_perdida = etapa === "perdida" ? motivo : null;
+    CRM.alCambiarEtapa(c, previo.etapa);
     if (!db.etapa(etapa).abierta) c.proximo_seguimiento = null;
     db.registrarActividad({ tipo: etapa === "ganada" ? "ganada" : etapa === "perdida" ? "perdida" : "nota", id_cotizacion: c.id_cotizacion, id_cliente: c.id_cliente,
       texto: `Cambió a ${db.etapa(etapa).t}${motivo ? ` (${motivo})` : ""}${nota ? ": " + nota : ""}` });
@@ -186,7 +212,8 @@
         unidad_tipo: (pre && pre.unidad_tipo) || "REFACCION", unidad_marca: null, no_economico: null, no_serie: null, placas: null,
         condiciones_pago: (cli && cli.condiciones_pago) || "30 días de crédito", vigencia: db.cat("vigencia")[0], tiempo_entrega: "INMEDIATO, despues de recibida la O.C.** No hay cambios ni devoluciones**",
         forma_pago: db.cat("forma_pago")[0], elaboro: usuario.nombre, autorizo: direccion ? direccion.nombre : "", no_proveedor_cliente: cli ? cli.no_proveedor : null,
-        etapa: (pre && pre.etapa) || "cotizada", motivo_perdida: null, proximo_seguimiento: u.iso(new Date(Date.now() + 3 * 864e5)), notas: null, vendedor: usuario.nombre,
+        etapa: pre && pre.etapa ? db.etapa(pre.etapa).id : "cotizada", motivo_perdida: null, moneda: "MXN", mostrar_fotos: false, fecha_solicitud: u.hoyISO(),
+        canal: cli ? (db.por("cotizaciones", "id_cliente", cli.id_cliente).length ? "Cliente recurrente" : cli.canal || null) : null, proximo_seguimiento: u.iso(new Date(Date.now() + 3 * 864e5)), notas: null, vendedor: usuario.nombre,
         origen: pre ? (pre.libre ? "Cerebro · por identificar" : "Cerebro Digital") : "CRM" };
       lineas = [];
       if (pre && pre.productos) pre.productos.forEach((idp) => lineas.push(lineaDeProducto(db.producto(idp), cot.id_cliente)));
@@ -329,7 +356,7 @@
       const lineas = conPartidas ? lineasDe() : [lineaVacia()];
       const pend = conPartidas ? st.partidas.filter((p) => !p.producto) : [];
       if (pend.length) cot.notas = `Por identificar: ${pend.map((p) => p.texto).join("; ")}. Falta evidencia (marca, número, medida o foto).`;
-      if (conPartidas && pend.length === st.partidas.length) cot.etapa = "solicitud";
+      if (conPartidas && pend.length === st.partidas.length) cot.etapa = "diagnostico";
       if (conPartidas) cot.notas = [cot.notas, `Mensaje original: ${u.$("#r-texto").value.trim()}`].filter(Boolean).join("\n");
       const ed = { cot, lineas, nueva: true };
       pintarEditor(cont, ed);
@@ -339,10 +366,12 @@
 
   function lineaVacia() { return { id_producto: null, descripcion_documento: "", cantidad: 1, materiales: null, mano_obra: 0, numero_parte_documento: null }; }
 
-  function lineaDeProducto(p, idCliente) {
+  /* El precio sale de la tabla de precios vigente (con promoción). Si está vencido o no hay, queda vacío: se consulta a Dirección. */
+  function lineaDeProducto(p, idCliente, moneda) {
     if (!p) return lineaVacia();
     const a = db.antecedentes(p.id_producto, idCliente);
-    const precio = (a.ultimaCliente || a.ultima || {}).precio_unitario ?? p.precio_lista ?? null;
+    const v = db.precioVigente(p.id_producto);
+    const precio = v.precio === null ? null : moneda === "USD" ? Math.round((v.precio / db.tipoCambio()) * 100) / 100 : v.precio;
     const compra = a.ultimaCompra;
     return { id_producto: p.id_producto, descripcion_documento: p.descripcion_original, numero_parte_catalogo: p.numero_parte_fabricante || p.no_parte_cardiel,
       numero_parte_documento: p.numero_parte_fabricante || null, cantidad: 1, materiales: precio, mano_obra: 0,
@@ -360,7 +389,7 @@
         <p>${ed.nueva ? "Se asigna folio al guardar." : `${u.esc(db.nombreCliente(c.id_cliente))} · ${u.fFecha(c.fecha)} · elaboró ${u.esc(c.elaboro || "—")}`}${c.origen && c.origen !== "historico" ? ` · Origen: ${u.esc(c.origen)}` : ""}</p></div>
         <div class="acciones">
           ${ed.nueva ? "" : `<span class="insignia etapa-${c.etapa}" style="font-size:12.5px;padding:5px 12px">${db.etapa(c.etapa).t}</span>`}
-          ${ed.nueva ? "" : `<button class="btn btn-sec" id="btn-wa">${I("mensaje", 16)}WhatsApp</button>`}
+          ${ed.nueva ? "" : `<button class="btn btn-sec" id="btn-wa">${I("mensaje", 16)}WhatsApp</button><button class="btn btn-sec" id="btn-correo">${I("correo", 16)}Correo</button>`}
           <button class="btn btn-sec" id="btn-ver-pdf">${I("ver", 16)}Ver PDF</button>
           <button class="btn btn-sec" id="btn-pdf">${I("pdf", 16)}Descargar PDF</button>
           <button class="btn btn-pri" id="btn-guardar" title="Atajo: Ctrl+S">${I("guardar", 16)}Guardar</button>
@@ -374,6 +403,8 @@
               <div class="campo c-4"><label>Atención (contacto)</label><input name="atencion" list="dl-contactos" value="${u.esc(c.atencion || "")}" placeholder="Nombre de quien solicita"><datalist id="dl-contactos"></datalist></div>
               <div class="campo c-4"><label>Base / ciudad</label><input name="base" list="dl-bases" value="${u.esc(c.base || "")}"><datalist id="dl-bases"></datalist></div>
               <div class="campo c-4"><label>No. de proveedor (del cliente)</label><input name="no_proveedor_cliente" value="${u.esc(c.no_proveedor_cliente ?? "")}"></div>
+              <div class="campo c-4"><label>¿Por dónde llegó?</label><select name="canal" data-nativo>${u.opciones(db.cat("canal"), c.canal, "Sin registrar")}</select></div>
+              <div class="campo c-8"><label>Código que ve el cliente</label><div class="nota-campo" id="nota-codigo"></div></div>
             </div></div>
           <div class="seccion-form" id="sec-partidas"><h4>${I("catalogo", 15)}Partidas</h4>
             <div class="tabla-cont"><table class="partidas"><thead><tr><th>It</th><th style="min-width:260px">Descripción y detalle</th><th style="width:130px">No. parte</th><th style="width:80px">Cant.</th><th style="width:118px">Materiales</th><th style="width:100px">M.O.</th><th style="width:110px" class="der">Total</th><th style="width:72px"></th></tr></thead><tbody id="partidas"></tbody></table></div>
@@ -397,6 +428,8 @@
               <div class="campo c-12"><label>Tiempo de entrega</label><input name="tiempo_entrega" list="dl-entrega" data-cat="tiempo_entrega" value="${u.esc(c.tiempo_entrega || "")}"><datalist id="dl-entrega">${db.cat("tiempo_entrega").map((t) => `<option value="${u.esc(t)}">`).join("")}</datalist></div>
               <div class="campo"><label>Condiciones de pago</label><input name="condiciones_pago" list="dl-cond" data-cat="condiciones_pago" value="${u.esc(c.condiciones_pago || "")}"><datalist id="dl-cond">${db.cat("condiciones_pago").map((t) => `<option value="${u.esc(t)}">`).join("")}</datalist></div>
               <div class="campo"><label>Forma de pago</label><input name="forma_pago" list="dl-forma" data-cat="forma_pago" value="${u.esc(c.forma_pago || "")}"><datalist id="dl-forma">${db.cat("forma_pago").map((t) => `<option value="${u.esc(t)}">`).join("")}</datalist></div>
+              <div class="campo"><label>Moneda</label><select name="moneda" data-nativo>${u.opciones([{ v: "MXN", t: "Pesos (MXN)" }, { v: "USD", t: `Dólares (USD) · TC ${db.tipoCambio()}` }], c.moneda || "MXN")}</select></div>
+              <div class="campo"><label>Fotos en el PDF</label><label class="check-linea"><input type="checkbox" name="mostrar_fotos" ${c.mostrar_fotos ? "checked" : ""}> Agregar hoja con fotos de las piezas</label></div>
               <div class="campo c-12"><label>Vigencia de la cotización</label><input name="vigencia" list="dl-vig" data-cat="vigencia" value="${u.esc(c.vigencia || "")}"><datalist id="dl-vig">${db.cat("vigencia").map((t) => `<option value="${u.esc(t)}">`).join("")}</datalist></div>
               <div class="campo"><label>Elaboró</label><input name="elaboro" list="dl-us" value="${u.esc(c.elaboro || "")}"></div>
               <div class="campo"><label>Autorizó</label><input name="autorizo" list="dl-us" value="${u.esc(c.autorizo || "")}"><datalist id="dl-us">${db.t.usuarios.map((x) => `<option value="${u.esc(x.nombre)}">`).join("")}</datalist></div>
@@ -416,7 +449,7 @@
             <ul class="bitacora mt-8" id="bitacora"></ul>`}
           </div></div>
           ${ed.nueva ? "" : `<div class="tarjeta"><div class="tarjeta-cab"><h3>Más acciones</h3></div><div class="tarjeta-cuerpo" style="display:flex;flex-direction:column;gap:8px">
-            ${c.etapa === "ganada" ? `<button class="btn btn-marino" id="btn-compra">${I("proveedor", 16)}Registrar compra al proveedor</button>` : ""}
+            ${c.etapa === "ganada" && CRM.puede("ver_proveedores") ? `<button class="btn btn-marino" id="btn-compra">${I("proveedor", 16)}Registrar compra al proveedor</button>` : ""}
             <button class="btn btn-sec" id="btn-duplicar">${I("duplicar", 16)}Duplicar como nueva</button>
             <a class="btn btn-sec" href="#/clientes/${c.id_cliente}">${I("clientes", 16)}Ficha del cliente</a>
             <button class="btn btn-texto" id="btn-borrar" style="color:var(--rojo)">${I("borrar", 16)}Eliminar cotización</button>
@@ -444,6 +477,9 @@
       u.$("#dl-contactos").innerHTML = db.por("contactos", "id_cliente", id).map((x) => `<option value="${u.esc(x.nombre)}">`).join("");
       const bases = [...new Set([...db.por("cotizaciones", "id_cliente", id).map((x) => x.base), (db.cliente(id) || {}).ciudad_base].filter(Boolean))];
       u.$("#dl-bases").innerHTML = bases.map((b) => `<option value="${u.esc(b)}">`).join("");
+      const cliSel = db.cliente(id);
+      const modo = (cliSel && cliSel.codigo_cotizacion) || "cardiel";
+      u.$("#nota-codigo").innerHTML = cliSel ? `${I("etiqueta", 13)} ${u.esc(CRM.CODIGO_COT[modo] || CRM.CODIGO_COT.cardiel)} <a href="#/clientes/${cliSel.id_cliente}" class="enlace">cambiar en la ficha</a>` : `<span class="tenue">Elige el cliente</span>`;
       const uni = db.por("unidades", "id_cliente", id);
       u.$("#e-unidad").innerHTML = `<option value="">${uni.length ? "Capturar unidad nueva o sin unidad" : "Este cliente no tiene unidades registradas"}</option>` +
         uni.map((x) => `<option value="${x.id_unidad}" ${x.no_economico && x.no_economico === c.no_economico || x.no_serie && x.no_serie === c.no_serie ? "selected" : ""}>${u.esc([x.tipo, x.marca, x.no_economico && "Eco " + x.no_economico, x.placas, x.no_serie].filter(Boolean).join(" · "))}</option>`).join("");
@@ -474,6 +510,13 @@
     u.$("[name=motivo_perdida]", raiz).addEventListener("change", () => limpiarError(u.$("#e-motivo-c")));
 
     pintarPartidas(ed);
+    u.$("[name=moneda]", raiz).addEventListener("change", (e) => {
+      leerPartidas(ed);
+      ed.cot.moneda = e.target.value;
+      ed.lineas.forEach((l) => { if (l.id_producto) l.materiales = lineaDeProducto(db.producto(l.id_producto), u.$("#e-cliente").value, e.target.value).materiales; });
+      pintarPartidas(ed);
+      u.aviso(e.target.value === "USD" ? `Precios de la lista convertidos a dólares (TC ${db.tipoCambio()}). Revisa las partidas libres.` : "Precios de la lista en pesos.", "info");
+    });
     u.$("#btn-linea").addEventListener("click", () => { leerPartidas(ed); ed.lineas.push(lineaVacia()); pintarPartidas(ed); const ins = u.$$("#partidas .inp-desc"); ins[ins.length - 1].focus(); });
     u.$("#btn-preguntar").addEventListener("click", () => u.modal({ titulo: "Identificar pieza con el Cerebro", ancho: 520,
       cuerpo: `<div class="campos"><div class="campo c-12"><label>¿Qué pidió el cliente?</label><input name="q" data-dictado placeholder="Ej. buje trifuncional Hendrickson 7/8"></div></div><p class="tenue mt-8" style="font-size:12px">Guarda la cotización antes si no quieres perder lo capturado.</p>`,
@@ -494,6 +537,7 @@
       const wa = () => { const c2 = guardar(ed, raiz, true); if (c2) enviarWhatsApp(c2, () => pintarBitacora(c2.id_cotizacion)); };
       u.$("#btn-wa").addEventListener("click", wa);
       u.$("#btn-wa-m").addEventListener("click", wa);
+      u.$("#btn-correo").addEventListener("click", () => { const c2 = guardar(ed, raiz, true); if (c2) enviarCorreo(c2, () => pintarBitacora(c2.id_cotizacion)); });
       pintarBitacora(c.id_cotizacion);
       const agregarNota = () => {
         const v = u.$("#nota-nueva").value.trim(); if (!v) return;
@@ -528,18 +572,22 @@
 
   function pintarPartidas(ed) {
     const idCli = u.$("#e-cliente") ? u.$("#e-cliente").value : ed.cot.id_cliente;
+    const puedePrecio = CRM.puede("editar_precios"), verCostos = CRM.puede("ver_costos");
     const tb = u.$("#partidas");
     tb.innerHTML = ed.lineas.map((l, i) => {
       const p = l.id_producto ? db.producto(l.id_producto) : null;
       let pista = "";
+      const fijo = !!p && !puedePrecio;
       if (p) {
         const a = db.antecedentes(p.id_producto, idCli);
+        const v = db.precioVigente(p.id_producto);
         const partes = [];
-        if (a.ultimaCliente) partes.push(`Último a este cliente <b>${u.mxn(a.ultimaCliente.precio_unitario)}</b> (${u.fFecha(a.ultimaCliente.cot.fecha)})`);
-        else if (a.ultima) partes.push(`Último cotizado <b>${u.mxn(a.ultima.precio_unitario)}</b>`);
-        if (p.precio_lista) partes.push(`Lista ${u.mxn(p.precio_lista)}`);
-        if (a.ultimaCompra) partes.push(`Costo ${u.mxn(a.ultimaCompra.costo_unitario)} · ${u.esc(db.nombreProveedor(a.ultimaCompra.oc.id_proveedor))}`);
-        pista = `<div class="pista-precio">${I("etiqueta", 12)}<a href="#/catalogo/${p.id_producto}">${u.esc(p.no_parte_cardiel)}</a>${partes.length ? " · " + partes.join(" · ") : ""}</div>`;
+        if (v.estado === "vencido" || v.estado === "sin_precio") partes.push(`<b class="txt-rojo">${v.estado === "vencido" ? "Precio vencido" : "Sin precio en la lista"} · consulta a Dirección</b>`);
+        else partes.push(`Lista <b>${u.mxn(v.precio)}</b>${v.promo ? ` (−${v.promo} %)` : ""}${v.estado === "por_vencer" ? ` · <span class="txt-ambar">vence ${u.fFecha(v.hasta).replace(/ \d{4}$/, "")}</span>` : ""}`);
+        if (a.ultimaCliente) partes.push(`Último a este cliente ${u.mxn(a.ultimaCliente.precio_unitario)} (${u.fFecha(a.ultimaCliente.cot.fecha)})`);
+        if (verCostos && a.ultimaCompra) partes.push(`Costo ${u.mxn(a.ultimaCompra.costo_unitario)} · ${u.esc(db.nombreProveedor(a.ultimaCompra.oc.id_proveedor))}`);
+        if (p.existencia !== null && p.existencia !== undefined) partes.push(p.existencia > 0 ? `Existencia ${p.existencia}` : `<span class="txt-ambar">Sin existencia</span>`);
+        pista = `<div class="pista-precio">${I("etiqueta", 12)}<a href="#/catalogo/${p.id_producto}">${u.esc(p.no_parte_cardiel)}</a> · ${partes.join(" · ")}</div>`;
       } else if (l.descripcion_documento) pista = `<div class="pista-precio">${I("alerta", 12)}Partida libre, sin ligar al catálogo</div>`;
       const total = (Number(l.cantidad) || 0) * ((Number(l.materiales) || 0) + (Number(l.mano_obra) || 0));
       return `<tr data-i="${i}">
@@ -547,10 +595,10 @@
         <td class="td-desc"><div class="selector-prod"><input class="inp-desc" value="${u.esc(l.descripcion_documento || "")}" placeholder="Busca en el catálogo o escribe la descripción" autocomplete="off" aria-label="Partida ${i + 1}: descripción"><div class="lista-sug oculto"></div></div>${pista}</td>
         <td data-l="No. parte"><input class="inp-np" value="${u.esc(l.numero_parte_documento || "")}" placeholder="Opcional" aria-label="Partida ${i + 1}: número de parte"></td>
         <td data-l="Cant."><input class="inp-cant num" type="number" inputmode="numeric" min="0" step="1" value="${l.cantidad ?? 1}" aria-label="Partida ${i + 1}: cantidad"></td>
-        <td data-l="Materiales"><input class="inp-mat num" type="number" inputmode="decimal" min="0" step="0.01" value="${l.materiales ?? ""}" placeholder="0.00" aria-label="Partida ${i + 1}: materiales"></td>
+        <td data-l="Materiales"><input class="inp-mat num${fijo ? " fijo" : ""}" type="number" inputmode="decimal" min="0" step="0.01" value="${l.materiales ?? ""}" placeholder="${fijo ? "Consultar" : "0.00"}" aria-label="Partida ${i + 1}: materiales"${fijo ? ` readonly title="Precio de la lista: lo define Dirección"` : ""}></td>
         <td data-l="M.O."><input class="inp-mo num" type="number" inputmode="decimal" min="0" step="0.01" value="${Number(l.mano_obra) ? l.mano_obra : ""}" placeholder="0.00" aria-label="Partida ${i + 1}: mano de obra"></td>
         <td class="tot">${u.mxn(total)}</td>
-        <td class="td-acc"><button class="btn-icono" data-costo="${i}" title="Proveedor y costo (interno)" aria-label="Proveedor y costo">${I("proveedor", 16)}</button><button class="btn-icono" data-quitar="${i}" title="Quitar partida" aria-label="Quitar partida">${I("borrar", 16)}</button></td>
+        <td class="td-acc">${verCostos ? `<button class="btn-icono" data-costo="${i}" title="Proveedor y costo (interno)" aria-label="Proveedor y costo">${I("proveedor", 16)}</button>` : ""}<button class="btn-icono" data-quitar="${i}" title="Quitar partida" aria-label="Quitar partida">${I("borrar", 16)}</button></td>
       </tr>`;
     }).join("");
     u.$$("tr", tb).forEach((tr) => {
@@ -563,7 +611,7 @@
         if (n.length < 2) { sug.classList.add("oculto"); return; }
         const res = db.t.productos.filter((p) => p.activo !== false && (u.norm(p.descripcion_original).includes(n) || (cmp.length >= 3 && (u.compacto(p.no_parte_cardiel).includes(cmp) || u.compacto(p.numero_parte_fabricante).includes(cmp))))).slice(0, 8);
         sel = -1;
-        sug.innerHTML = res.length ? res.map((p, k) => `<button type="button" data-p="${p.id_producto}" data-k="${k}"><span class="cod">${u.esc(p.no_parte_cardiel)}</span><span class="d">${u.esc(p.descripcion_original)}<br><small class="tenue">${u.esc(p.segmento_origen)}${p.numero_parte_fabricante ? " · " + u.esc(p.numero_parte_fabricante) : ""}</small></span><span class="p">${p.precio_lista ? u.mxn(p.precio_lista) : ""}</span></button>`).join("")
+        sug.innerHTML = res.length ? res.map((p, k) => `<button type="button" data-p="${p.id_producto}" data-k="${k}"><span class="cod">${u.esc(p.no_parte_cardiel)}</span><span class="d">${u.esc(p.descripcion_original)}<br><small class="tenue">${u.esc(p.segmento_origen)}${p.numero_parte_fabricante ? " · " + u.esc(p.numero_parte_fabricante) : ""}</small></span><span class="p">${(() => { const v = db.precioVigente(p.id_producto); return v.precio !== null ? u.mxn(v.precio) : `<small class="txt-rojo">Consultar</small>`; })()}</span></button>`).join("")
           : `<div class="tenue" style="padding:10px;font-size:12.5px">Sin coincidencias en el catálogo. Se guardará como partida libre.</div>`;
         sug.classList.remove("oculto");
         u.$$("[data-p]", sug).forEach((b) => b.addEventListener("mousedown", (e) => { e.preventDefault(); elegir(b.dataset.p); }));
@@ -571,7 +619,7 @@
       const elegir = (idp) => {
         leerPartidas(ed);
         const cant = ed.lineas[i].cantidad || 1;
-        ed.lineas[i] = { ...ed.lineas[i], ...lineaDeProducto(db.producto(idp), u.$("#e-cliente").value), cantidad: cant };
+        ed.lineas[i] = { ...ed.lineas[i], ...lineaDeProducto(db.producto(idp), u.$("#e-cliente").value, (u.$("[name=moneda]") || {}).value), cantidad: cant };
         pintarPartidas(ed); totales(ed);
       };
       inp.addEventListener("input", u.debounce(() => { leerPartidas(ed); if (ed.lineas[i].id_producto && u.norm(inp.value) !== u.norm((db.producto(ed.lineas[i].id_producto) || {}).descripcion_original)) { /* texto editado: conserva el vínculo */ } buscar(); }, 120));
@@ -618,11 +666,15 @@
     const sub = u.suma(ed.lineas, (l) => (Number(l.cantidad) || 0) * ((Number(l.materiales) || 0) + (Number(l.mano_obra) || 0)));
     const costo = u.suma(ed.lineas.filter((l) => l.costo_proveedor_unitario), (l) => l.cantidad * l.costo_proveedor_unitario);
     const conCosto = u.suma(ed.lineas.filter((l) => l.costo_proveedor_unitario), (l) => (Number(l.cantidad) || 0) * ((Number(l.materiales) || 0) + (Number(l.mano_obra) || 0)));
-    u.$("#totales").innerHTML = `<div class="fila"><span>Subtotal</span><b>${u.mxn(sub)}</b></div><div class="fila"><span>IVA ${Math.round(iva * 100)} %</span><b>${u.mxn(sub * iva)}</b></div>
-      <div class="fila total"><span>Total</span><span>${u.mxn(sub * (1 + iva))}</span></div>
-      ${costo ? `<div class="fila tenue" style="font-size:12px;margin-top:6px"><span>Margen estimado (partidas con costo)</span><span>${u.pct((conCosto - costo) / (conCosto || 1), 1)}</span></div>` : ""}
+    const usd = (u.$("[name=moneda]") || {}).value === "USD";
+    const m = (v) => usd ? u.mxn(v).replace("$", "US$") : u.mxn(v);
+    const sinPrecio = ed.lineas.filter((l) => l.descripcion_documento && l.id_producto && !(Number(l.materiales) > 0)).length;
+    u.$("#totales").innerHTML = `<div class="fila"><span>Subtotal</span><b>${m(sub)}</b></div><div class="fila"><span>IVA ${Math.round(iva * 100)} %</span><b>${m(sub * iva)}</b></div>
+      <div class="fila total"><span>Total</span><span>${m(sub * (1 + iva))}</span></div>
+      ${sinPrecio ? `<div class="advertencia mt-8" style="font-size:12px">${I("alerta", 14)}<span>${sinPrecio} partida${sinPrecio === 1 ? "" : "s"} sin precio vigente. Consulta a Dirección antes de mandarla.</span></div>` : ""}
+      ${costo && CRM.puede("ver_costos") ? `<div class="fila tenue" style="font-size:12px;margin-top:6px"><span>Margen estimado (partidas con costo)</span><span>${u.pct((conCosto - costo) / (conCosto || 1), 1)}</span></div>` : ""}
       <div class="fila tenue" style="font-size:12px"><span>${ed.lineas.filter((l) => l.descripcion_documento).length} partidas</span><span>${u.num(u.suma(ed.lineas, (l) => l.cantidad))} piezas</span></div>`;
-    const tb = u.$("#total-barra"); if (tb) tb.textContent = u.mxn(sub * (1 + iva));
+    const tb = u.$("#total-barra"); if (tb) tb.textContent = m(sub * (1 + iva));
   }
 
   function marcarError(campo, texto) {
@@ -659,14 +711,15 @@
       ? (c.atencion.trim().split(/\s+/).find((w) => !/^(ing|lic|sr|sra|srita|c|arq|dr|dra|mtro|mtra|cp|don|doña)\.?$/i.test(w)) || "") : "";
     const pz = (n) => `${n} ${n === 1 ? "pz" : "pzs"}`;
     const cap = (s) => s.toLowerCase().replace(/^./, (x) => x.toUpperCase());
+    const din = (v) => (c.moneda === "USD" ? u.mxn(v).replace("$", "US$") : u.mxn(v));
     const partidas = lineas.map((l) => {
-      const np = l.numero_parte_documento || l.numero_parte_catalogo;
-      const desc = cap(l.descripcion_documento || "") + (np && !u.compacto(l.descripcion_documento).includes(u.compacto(np)) ? ` ${np}` : "");
-      return `• ${pz(l.cantidad)} ${desc} — ${l.precio_unitario > 0 ? `${u.mxn(l.precio_unitario)}${l.cantidad > 1 ? " c/u" : ""}` : "precio por confirmar"}`;
+      const np = CRM.pdf.numeroParte(l, c);
+      const desc = cap(l.descripcion_documento || "") + (np && !u.compacto(l.descripcion_documento).includes(u.compacto(np)) ? ` (${np})` : "");
+      return `• ${pz(l.cantidad)} ${desc} — ${l.precio_unitario > 0 ? `${din(l.precio_unitario)}${l.cantidad > 1 ? " c/u" : ""}` : "precio por confirmar"}`;
     });
     const extras = [c.vigencia && `Vigencia: ${c.vigencia.replace(/ a partir.*$/i, "").toLowerCase()}`, c.tiempo_entrega && `Entrega: ${c.tiempo_entrega.replace(/[,*].*$/, "").trim().toLowerCase()}`].filter(Boolean);
     return [`Hola${nombre ? " " + nombre : ""}, buen día. Te comparto la cotización ${c.id_cotizacion} de CARDIEL:`, "", ...partidas, "",
-      `Total con IVA: ${u.mxn(c.total_con_iva ?? db.totalCot(c))}`, ...extras, "", `¿Te la confirmo? Quedo a tus órdenes. Saludos, ${CRM.usuario().nombre.split(" ")[0]}.`].join("\n");
+      `Total con IVA: ${din(c.total_con_iva ?? db.totalCot(c))}`, ...extras, "", `¿Te la confirmo? Quedo a tus órdenes. Saludos, ${CRM.usuario().nombre.split(" ")[0]}.`].join("\n");
   }
 
   function enviarWhatsApp(c, alRegistrar) {
@@ -689,11 +742,87 @@
     return md;
   }
 
+  /* Correo: arma asunto y cuerpo con el resumen; el PDF se descarga para adjuntarlo. */
+  function enviarCorreo(c, alRegistrar) {
+    const contactos = db.por("contactos", "id_cliente", c.id_cliente);
+    const contacto = contactos.find((x) => x.correo && c.atencion && u.norm(x.nombre) === u.norm(c.atencion)) || contactos.find((x) => x.correo);
+    const para = (contacto && contacto.correo) || "";
+    const asunto = `Cotización ${c.id_cotizacion} · CARDIEL`;
+    u.modal({ titulo: `Mandar ${c.id_cotizacion} por correo`, ancho: 560,
+      cuerpo: `<div class="campos"><div class="campo c-12"><label>Para</label><input name="para" type="email" value="${u.esc(para)}" placeholder="correo@cliente.com"></div>
+        <div class="campo c-12"><label>Asunto</label><input name="asunto" value="${u.esc(asunto)}"></div>
+        <div class="campo c-12"><label>Mensaje</label><textarea name="cuerpo" rows="10">${u.esc(mensajeCotizacion(c).replace(/^Hola/, "Buen día").replace(/\n¿Te la confirmo\?.*$/s, "\n\nAdjunto el PDF de la cotización. Quedo a sus órdenes.\n\nSaludos,\n" + CRM.usuario().nombre + "\nCARDIEL Trailers de México"))}</textarea></div></div>
+        <p class="tenue mt-8" style="font-size:12px">${I("info", 13)} Se descarga el PDF y se abre tu programa de correo con el mensaje listo; solo adjunta el PDF y envía.</p>`,
+      acciones: [{ texto: "Cancelar" }, { texto: "Abrir correo", clase: "btn-pri", icono: "correo", fn: (m) => {
+        const f = u.leerForm(m);
+        CRM.pdf.cotizacion(c, "descargar", "PDF descargado: adjúntalo al correo.");
+        location.href = `mailto:${encodeURIComponent(f.para || "")}?subject=${encodeURIComponent(f.asunto || asunto)}&body=${encodeURIComponent(f.cuerpo || "")}`;
+        db.registrarActividad({ tipo: "nota", id_cotizacion: c.id_cotizacion, id_cliente: c.id_cliente, texto: `Se preparó el correo${f.para ? " para " + f.para : ""}` });
+        if (alRegistrar) alRegistrar();
+      } }] });
+  }
+
+  /* Reglas al cambiar de etapa: fechas para medir tiempos y alta del prospecto como cliente. */
+  CRM.alCambiarEtapa = (c, antes) => {
+    const faseAntes = db.etapa(antes).fase, faseNueva = db.fase(c);
+    if (!db.abierta(c) && db.etapa(antes).abierta) c.fecha_cierre = u.hoyISO();
+    if (db.abierta(c)) delete c.fecha_cierre;
+    if (faseNueva === "diagnostico" && !c.fecha_solicitud) c.fecha_solicitud = u.hoyISO();
+    if (["prospeccion", "diagnostico"].includes(faseAntes) && ["cotizada", "seguimiento"].includes(faseNueva)) c.fecha = u.hoyISO();
+    const cli = db.cliente(c.id_cliente);
+    if (cli && cli.es_prospecto && faseNueva !== "prospeccion") {
+      cli.es_prospecto = false; cli.alta_cliente = u.hoyISO();
+      db.guardar("clientes");
+      u.aviso(`${cli.nombre_cliente} quedó dado de alta como cliente`, "info");
+    }
+  };
+
+  /* Prospección: alguien se interesó (llegó por WhatsApp, llamada, redes…) o lo contactamos. Aún no es cliente. */
+  CRM.nuevoProspecto = (alTerminar) => {
+    const clientes = u.ordenar(db.t.clientes.filter((x) => x.activo !== false), (x) => x.nombre_cliente);
+    u.modal({ titulo: "Nuevo prospecto", ancho: 600,
+      cuerpo: `<p class="texto-modal">Regístralo aunque todavía no pida cotización. Cuando pida cotizar, arrástralo a Diagnóstico y queda dado de alta como cliente.</p>
+        <div class="campos mt-16">
+          <div class="campo c-12"><label>Empresa <span class="req">*</span></label><input name="empresa" list="dl-empresas" placeholder="Nombre de la empresa (nueva o existente)"><datalist id="dl-empresas">${clientes.map((x) => `<option value="${u.esc(x.nombre_cliente)}">`).join("")}</datalist></div>
+          <div class="campo"><label>Contacto</label><input name="contacto" placeholder="Nombre de quien escribió"></div>
+          <div class="campo"><label>Teléfono</label><input name="telefono" inputmode="tel"></div>
+          <div class="campo"><label>¿Por dónde llegó? <span class="req">*</span></label><select name="canal" data-nativo>${u.opciones(db.cat("canal"), "WhatsApp")}</select></div>
+          <div class="campo"><label>Próximo contacto</label><input type="date" name="proximo" value="${u.iso(new Date(Date.now() + 2 * 864e5))}"></div>
+          <div class="campo c-12"><label>¿Qué le interesa? <span class="req">*</span></label><input name="interes" data-dictado placeholder="Ej. filtros para Cascadia DD15, balatas Meritor…"></div>
+        </div>`,
+      acciones: [{ texto: "Cancelar" }, { texto: "Registrar prospecto", clase: "btn-pri", icono: "check", fn: (m) => {
+        const f = u.leerForm(m);
+        if (!f.empresa || !f.interes) { u.aviso("Escribe la empresa y qué le interesa", "error"); return false; }
+        let cli = db.t.clientes.find((x) => u.norm(x.nombre_cliente) === u.norm(f.empresa));
+        if (!cli) { cli = { id_cliente: u.siguienteId(db.t.clientes, "id_cliente", "C", 3), nombre_cliente: f.empresa, activo: true, es_prospecto: true, canal: f.canal, telefono: f.telefono, codigo_cotizacion: "cardiel" }; db.t.clientes.push(cli); }
+        if (f.contacto && !db.por("contactos", "id_cliente", cli.id_cliente).some((x) => u.norm(x.nombre) === u.norm(f.contacto)))
+          db.t.contactos.push({ id_contacto: u.siguienteId(db.t.contactos, "id_contacto", "CT", 4), id_cliente: cli.id_cliente, nombre: f.contacto, puesto: null, telefono: f.telefono, correo: null, base: null });
+        const r = CRM.cerebro.desglosar(f.interes, { id_cliente: cli.id_cliente });
+        const us = CRM.usuario();
+        const cot = { id_cotizacion: u.siguienteId(db.t.cotizaciones, "id_cotizacion", "COT", 4), fecha: u.hoyISO(), creado_en: u.hoyISO(), id_cliente: cli.id_cliente, atencion: f.contacto, base: null,
+          unidad_tipo: r.unidad_tipo || "REFACCION", etapa: "prospeccion", canal: f.canal, origen: "Prospecto", vendedor: us.nombre, elaboro: us.nombre, moneda: "MXN",
+          proximo_seguimiento: f.proximo, notas: `Le interesa: ${f.interes}`, total_sin_iva: 0 };
+        db.t.cotizaciones.push(cot);
+        const partidas = r.partidas.length ? r.partidas : [{ texto: f.interes, cantidad: 1, candidatos: [] }];
+        partidas.forEach((p) => {
+          const pr = p.candidatos[0] && p.candidatos[0].confianza !== "baja" ? p.candidatos[0].producto : null;
+          db.t.detalle_cotizacion.push({ id_detalle: u.siguienteId(db.t.detalle_cotizacion, "id_detalle", "DCOT", 4), id_cotizacion: cot.id_cotizacion, id_producto: pr ? pr.id_producto : null,
+            descripcion_documento: pr ? pr.descripcion_original : p.texto.toUpperCase(), cantidad: p.cantidad, precio_unitario: 0, materiales: null, mano_obra: 0, subtotal: 0, moneda: "MXN",
+            numero_parte_catalogo: pr ? pr.numero_parte_fabricante || pr.no_parte_cardiel : null });
+        });
+        db.guardar("clientes", "contactos", "cotizaciones", "detalle_cotizacion");
+        db.registrarActividad({ tipo: "nota", id_cotizacion: cot.id_cotizacion, id_cliente: cli.id_cliente, texto: `Prospecto registrado (llegó por ${f.canal})` });
+        CRM.refrescarMenu();
+        u.aviso(`${cli.nombre_cliente} está en Prospección`);
+        if (alTerminar) alTerminar(cot);
+      } }] });
+  };
+
   /* Guarda cabecera, partidas, contacto y unidad nuevos. Devuelve la cotización guardada. */
   function guardar(ed, raiz, silencioso) {
     leerPartidas(ed);
     const f = {};
-    u.$$(".editor [name]", raiz).forEach((el) => { f[el.name] = el.value.trim() === "" ? null : el.value.trim(); });
+    u.$$(".editor [name]", raiz).forEach((el) => { f[el.name] = el.type === "checkbox" ? el.checked : el.value.trim() === "" ? null : el.value.trim(); });
     u.$$(".campo.error", raiz).forEach(limpiarError);
     u.$("#error-partidas").classList.add("oculto");
     u.$$("#partidas tr.error-fila").forEach((tr) => tr.classList.remove("error-fila"));
@@ -706,6 +835,8 @@
     const c = ed.cot;
     const antes = { etapa: c.etapa, nueva: ed.nueva };
     Object.assign(c, f);
+    if (!antes.nueva && antes.etapa !== c.etapa) CRM.alCambiarEtapa(c, antes.etapa);
+    else if (antes.nueva && !db.abierta(c)) c.fecha_cierre = u.hoyISO();
     if (!db.etapa(c.etapa).abierta) c.proximo_seguimiento = null;
     if (c.etapa !== "perdida") c.motivo_perdida = null;
     const iva = db.config().iva ?? 0.16;
@@ -720,7 +851,7 @@
     db.t.detalle_cotizacion = db.t.detalle_cotizacion.filter((l) => l.id_cotizacion !== c.id_cotizacion);
     lineas.forEach((l) => {
       const precio = (Number(l.materiales) || 0) + (Number(l.mano_obra) || 0);
-      const fila = { ...l, id_cotizacion: c.id_cotizacion, id_detalle: u.siguienteId(db.t.detalle_cotizacion, "id_detalle", "DCOT", 4), precio_unitario: precio, moneda: "MXN",
+      const fila = { ...l, id_cotizacion: c.id_cotizacion, id_detalle: u.siguienteId(db.t.detalle_cotizacion, "id_detalle", "DCOT", 4), precio_unitario: precio, moneda: c.moneda || "MXN",
         subtotal: Math.round(precio * l.cantidad * 100) / 100,
         margen_estimado_pct: l.costo_proveedor_unitario && precio ? Math.round(((precio - l.costo_proveedor_unitario) / precio) * 100) : l.margen_estimado_pct ?? null };
       if (fila.id_producto && !fila.numero_parte_catalogo) { const p = db.producto(fila.id_producto); fila.numero_parte_catalogo = p ? p.numero_parte_fabricante || p.no_parte_cardiel : null; }

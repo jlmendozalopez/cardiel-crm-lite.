@@ -5,7 +5,7 @@
   const g = {};
 
   /* Columnas verticales con eje Y y etiquetas. datos: [{t, v, v2?}] */
-  g.columnas = ({ datos, alto = 220, formato = u.mxnCorto, color = "#0F2747", color2 = "#2D7FF9", leyenda }) => {
+  g.columnas = ({ datos, alto = 220, formato = u.mxnCorto, color = "#0F2747", color2 = "#2D7FF9", leyenda, resaltar }) => {
     const W = 640, H = alto, ml = 52, mr = 10, mt = 14, mb = 28;
     const max = Math.max(1, ...datos.map((d) => Math.max(d.v || 0, d.v2 || 0)));
     const paso = escala(max);
@@ -21,10 +21,12 @@
       const x0 = ml + i * ancho;
       const bw = Math.min(30, ancho * (doble ? 0.32 : 0.56));
       const cx = x0 + ancho / 2;
-      const barra = (v, x, c) => v > 0 ? `<rect x="${x}" y="${y(v)}" width="${bw}" height="${Math.max(1, y(0) - y(v))}" rx="3" fill="${c}"><title>${u.esc(d.t)}: ${formato(v)}</title></rect>` : "";
+      const tenue = resaltar !== undefined && resaltar >= 0 && i !== resaltar;
+      if (resaltar === i) s += `<rect x="${x0 + 2}" y="${mt - 6}" width="${ancho - 4}" height="${H - mt - mb + 6}" rx="4" fill="#EDF4FF"/>`;
+      const barra = (v, x, c) => v > 0 ? `<rect x="${x}" y="${y(v)}" width="${bw}" height="${Math.max(1, y(0) - y(v))}" rx="3" fill="${c}"${tenue ? ` opacity=".55"` : ""}><title>${u.esc(d.t)}: ${formato(v)}</title></rect>` : "";
       if (doble) { s += barra(d.v, cx - bw - 1, color) + barra(d.v2, cx + 1, color2); }
       else s += barra(d.v, cx - bw / 2, color);
-      s += `<text x="${cx}" y="${H - 9}" text-anchor="middle">${u.esc(d.t)}</text>`;
+      s += `<text x="${cx}" y="${H - 9}" text-anchor="middle"${resaltar === i ? ` font-weight="700" fill="#0F2747"` : ""}>${u.esc(d.t)}</text>`;
     });
     s += "</svg>";
     if (leyenda) s += `<div style="display:flex;gap:16px;font-size:12px;color:var(--gris);margin-top:6px">${leyenda.map((l, i) => `<span style="display:flex;gap:6px;align-items:center"><i style="width:10px;height:10px;border-radius:3px;background:${i ? color2 : color}"></i>${u.esc(l)}</span>`).join("")}</div>`;

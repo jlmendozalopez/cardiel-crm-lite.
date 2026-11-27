@@ -26,8 +26,20 @@
   const CANON = new Map();
   GRUPOS.forEach((g) => { const ws = g.split(" "); ws.forEach((w) => CANON.set(w, ws[0])); });
 
-  const PESO = { desc: 1, numero: 1, marca: 0.85, cotizado: 0.75, documento: 0.75, tecnico: 0.6, segmento: 0.5, imagen: 0.4 };
-  const ETIQUETA = { desc: "descripción", numero: "número de parte", marca: "marca", cotizado: "cotizaciones anteriores", documento: "documento validado", tecnico: "datos técnicos", segmento: "segmento", imagen: "foto" };
+  const PESO = { desc: 1, numero: 1, glosario: 0.95, marca: 0.85, aplicacion: 0.8, cotizado: 0.75, documento: 0.75, tecnico: 0.6, segmento: 0.5, imagen: 0.4 };
+  const ETIQUETA = { desc: "descripción", numero: "número de parte", glosario: "nombre regional", marca: "marca", aplicacion: "camión / motor", cotizado: "cotizaciones anteriores", documento: "documento validado", tecnico: "datos técnicos", segmento: "segmento", imagen: "foto" };
+
+  /* Glosario regional: si escriben «papalote» y en otra zona le dicen «patín», se buscan los dos. */
+  function expandirGlosario(texto) {
+    const n = " " + u.norm(texto) + " ";
+    const terminos = [];
+    for (const g of db.t.glosario || []) {
+      const a = u.norm(g.termino), b = u.norm(g.equivale_a);
+      if (a && n.includes(" " + a + " ")) terminos.push(`${g.termino} = ${g.equivale_a}`);
+      else if (b && n.includes(" " + b + " ")) terminos.push(`${g.equivale_a} = ${g.termino}`);
+    }
+    return { terminos };
+  }
 
   function tokens(texto) {
     return u.norm(texto).replace(/(\d)\s*x\s*(\d)/g, "$1x$2").split(" ")
@@ -56,6 +68,7 @@
       agregar(p.id_producto, [p.marca_comercial, p.fabricante, p.marca_detectada].join(" "), "marca");
       agregar(p.id_producto, p.segmento_origen, "segmento");
       agregar(p.id_producto, [p.descripcion_tecnica, p.aplicacion, p.especificaciones].join(" "), "tecnico");
+      agregar(p.id_producto, [...(p.camiones || []), ...(p.motores || []), p.tipo_aplicacion].join(" "), "aplicacion");
       [p.no_parte_cardiel, p.numero_parte_fabricante].forEach((n) => n && docs.get(p.id_producto).numeros.add(u.compacto(n)));
     }
     for (const o of t.observaciones) agregar(o.id_producto, `${o.valor || ""} ${o.texto_original || ""}`, "tecnico");
@@ -79,6 +92,7 @@
       }
     }
     for (const im of t.imagenes) agregar(im.id_producto, im.descripcion_imagen, "imagen");
+    for (const g of t.glosario || []) if (g.id_producto) agregar(g.id_producto, `${g.termino || ""} ${g.equivale_a || ""}`, "glosario");
 
     const df = new Map();
     for (const d of docs.values()) for (const k of d.tok.keys()) df.set(k, (df.get(k) || 0) + 1);
@@ -123,8 +137,27 @@
   const SEGMENTO_UNIDAD = { TRACTO: ["Refacciones para tracto"], DOLLY: ["Dolly H"], REMOLQUE: ["Caja seca / refrigerada", "Plataforma encortinada / paletizada"] };
 
   /* Consulta principal. contexto: {id_cliente, unidad_tipo} */
+  /* Con nombre regional se busca de las dos formas y se queda la respuesta con más evidencia. */
   function consultar(texto, contexto = {}) {
     if (!indice || versionIndice !== db.version) construir();
+    const gl = expandirGlosario(texto);
+    const base = consultarBase(texto, contexto);
+    if (!gl.terminos.length) return base;
+    let alterno = String(texto);
+    for (const g of db.t.glosario || []) {
+      const a = u.norm(g.termino), b = u.norm(g.equivale_a);
+      const re = (w) => new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      if (a && re(a).test(u.norm(alterno))) alterno = u.norm(alterno).replace(re(a), b);
+      else if (b && re(b).test(u.norm(alterno))) alterno = u.norm(alterno).replace(re(b), a);
+    }
+    const otra = consultarBase(alterno, contexto);
+    const top = (r) => (r.candidatos[0] ? r.candidatos[0].cobertura : 0);
+    const r = top(otra) > top(base) ? { ...otra, texto } : base;
+    r.interpretacion.regionales = gl.terminos;
+    return r;
+  }
+
+  function consultarBase(texto, contexto = {}) {
     const inter = interpretar(texto);
     const Q = inter.conceptos.filter((c) => !/^cotiz/.test(c));
     /* Palabra que no aparece en ningún lado (ni parecida): pesa poco, suele ser ruido de la conversación. */
@@ -151,7 +184,8 @@
       if (pnExacto) cobertura = Math.max(cobertura, 0.97);
       if (!Q.length && !pnExacto && cobertura < 0.55) continue;
       /* Necesita al menos una coincidencia en lo que identifica la pieza; si no, solo es "cercano". */
-      const especifico = pnExacto || hits.some((h) => ["desc", "numero", "documento"].includes(h.campo));
+      const especifico = pnExacto || hits.some((h) => ["desc", "numero", "documento", "glosario"].includes(h.campo)) ||
+        (hits.some((h) => h.campo === "aplicacion") && hits.some((h) => ["tecnico", "marca"].includes(h.campo)));
       if (!especifico) { if (cobertura >= 0.3) debiles.push({ producto: d.p, cobertura }); continue; }
       /* Desempate: prefiere la descripción que se parece más completa a lo pedido. */
       const descTok = tokens(d.p.descripcion_original).filter((x) => !VACIAS.has(x)).length || 1;
@@ -231,8 +265,8 @@
     const equivalencias = db.por("numeros_parte", "id_producto", p.id_producto).filter((n) => n.tipo_numero !== "CODIGO_CARDIEL")
       .map((n) => ({ numero: n.numero_parte, marca: n.marca, tipo: n.tipo_numero, confianza: n.nivel_confianza, url: n.url }));
     const obs = db.por("observaciones", "id_producto", p.id_producto);
-    const img = db.por("imagenes", "id_producto", p.id_producto).sort((a, b) => (a.consecutivo || 9) - (b.consecutivo || 9))[0];
-    return { ...r, evidencia: ev.slice(0, 6), equivalencias, observaciones: obs, imagen: p.foto || (img && img.url_imagen) || null, antecedentes: db.antecedentes(p.id_producto, contexto.id_cliente) };
+    const img = db.por("imagenes", "id_producto", p.id_producto).sort((a, b) => (a.aprobada ? 0 : 1) - (b.aprobada ? 0 : 1) || (a.consecutivo || 9) - (b.consecutivo || 9))[0];
+    return { ...r, evidencia: ev.slice(0, 6), equivalencias, observaciones: obs, imagen: p.foto_aprobada || p.foto || (img && (img.datos || img.url_imagen)) || null, antecedentes: db.antecedentes(p.id_producto, contexto.id_cliente) };
   }
 
   /* Cliente y tipo de unidad mencionados en texto libre. frase: el texto con que se reconoció al cliente. */

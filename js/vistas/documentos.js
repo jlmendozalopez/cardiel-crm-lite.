@@ -15,7 +15,8 @@
       const pend = de("pendiente"), val = de("validado"), rech = de("rechazado");
       cont.innerHTML = `
         <div class="encabezado"><div class="titulos"><h1>Documentos</h1><p>Catálogos, fichas técnicas y cotizaciones de proveedores que le enseñan al Cerebro. Alguien los revisa antes de que los use.</p></div>
-          ${docs.length ? `<button class="btn btn-pri" id="btn-subir">${I("subir", 16)}Subir documento</button>` : ""}
+          <div class="acciones"><a class="btn btn-sec" href="#/precios" title="La lista de precios se carga en Precios (solo Dirección)">${I("dinero", 16)}Lista de precios</a>
+          ${docs.length ? `<button class="btn btn-pri" id="btn-subir">${I("subir", 16)}Subir documento</button>` : ""}</div>
           <input type="file" id="in-doc" hidden accept=".pdf,.xlsx,.xls,.csv,.jpg,.jpeg,.png,.webp,.doc,.docx,.txt"></div>
         ${docs.length ? `${resumen(val)}
           ${pend.length ? `<section class="docs-grupo por-revisar"><h2>Por revisar <span class="n">${pend.length}</span></h2><div class="tarjeta">${pend.map(fila).join("")}</div></section>` : ""}
