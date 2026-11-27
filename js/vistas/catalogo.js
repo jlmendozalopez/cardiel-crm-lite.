@@ -16,14 +16,16 @@
   const lineaUsuario = () => CRM.usuario().linea || "";
 
   function lista(cont) {
-    if (filtros.linea === null) filtros.linea = lineaUsuario();
+    /* Al cambiar de usuario, el catálogo vuelve a abrir en su línea. */
+    const quien = CRM.usuario().id_usuario;
+    if (filtros.linea === null || filtros.usuario !== quien) { filtros.linea = lineaUsuario(); filtros.usuario = quien; filtros.seg = ""; filtros.pagina = 1; }
     const segs = db.cat("segmentos").filter((s) => !filtros.linea || db.t.productos.some((p) => p.segmento_origen === s && db.linea(p) === filtros.linea));
     const enLinea = db.t.productos.filter((p) => (!filtros.linea || db.linea(p) === filtros.linea));
     const prods = enLinea.filter((p) => (filtros.bajas ? p.activo === false : p.activo !== false));
     const bajas = enLinea.filter((p) => p.activo === false).length;
     const editar = CRM.puede("editar_catalogo");
     cont.innerHTML = `
-      <div class="encabezado"><div class="titulos"><h1>Catálogo</h1><p>Lo que el Cerebro sabe de cada pieza. Entre más completa la ficha, mejor identifica.</p></div>
+      <div class="encabezado"><div class="titulos"><h1>Catálogo${filtros.linea ? ` · ${u.esc(filtros.linea)}` : ""}</h1><p>${filtros.linea ? `Estás viendo solo <b>${u.esc(filtros.linea)}</b>${filtros.linea === lineaUsuario() ? " (tu línea)" : ""}: ${enLinea.filter((p) => p.activo !== false).length} piezas. Toca «Todo el catálogo» para ver las demás.` : "Lo que el Cerebro sabe de cada pieza. Entre más completa la ficha, mejor identifica."}</p></div>
         <div class="acciones"><button class="btn btn-sec" id="btn-glosario" title="Cómo le dicen a las piezas en otras zonas">${I("ubicacion", 16)}Glosario regional</button><button class="btn btn-sec" id="btn-excel" title="Descarga en Excel lo que estás viendo">${I("descargar", 16)}Excel</button>${editar ? `<button class="btn btn-pri" id="btn-nuevo">${I("mas", 16)}Nuevo producto</button>` : ""}</div></div>
       <div class="segmentado segmentado-lineas" role="tablist" aria-label="Línea de negocio">
         ${["", ...db.LINEAS].map((l) => `<button data-linea="${u.esc(l)}" class="${filtros.linea === l ? "activo" : ""}">${l ? `${I(l.startsWith("Diésel") ? "camion" : "remolque", 15)}${u.esc(l)}${l === lineaUsuario() ? " · mi línea" : ""}` : "Todo el catálogo"}</button>`).join("")}
