@@ -407,7 +407,7 @@
               <div class="campo c-8"><label>Código que ve el cliente</label><div class="nota-campo" id="nota-codigo"></div></div>
             </div></div>
           <div class="seccion-form" id="sec-partidas"><h4>${I("catalogo", 15)}Partidas</h4>
-            <div class="tabla-cont"><table class="partidas"><thead><tr><th>It</th><th style="min-width:260px">Descripción y detalle</th><th style="width:130px">No. parte</th><th style="width:80px">Cant.</th><th style="width:118px">Materiales</th><th style="width:100px">M.O.</th><th style="width:110px" class="der">Total</th><th style="width:72px"></th></tr></thead><tbody id="partidas"></tbody></table></div>
+            <div class="tabla-cont"><table class="partidas"><thead><tr><th>It</th><th style="min-width:260px">Descripción y detalle</th><th style="width:130px">No. parte</th><th style="width:80px">Cant.</th><th style="width:118px">Materiales</th><th style="width:100px">Mano de obra</th><th style="width:110px" class="der">Total</th><th style="width:72px"></th></tr></thead><tbody id="partidas"></tbody></table></div>
             <p class="error-campo oculto mt-8" id="error-partidas" role="alert"></p>
             <div class="acciones mt-8"><button class="btn btn-sec btn-s" id="btn-linea">${I("mas", 15)}Agregar partida</button><button class="btn btn-texto btn-s" id="btn-preguntar">${I("cerebro", 15)}Identificar pieza con el Cerebro</button></div>
           </div>
@@ -596,7 +596,7 @@
         <td data-l="No. parte"><input class="inp-np" value="${u.esc(l.numero_parte_documento || "")}" placeholder="Opcional" aria-label="Partida ${i + 1}: número de parte"></td>
         <td data-l="Cant."><input class="inp-cant num" type="number" inputmode="numeric" min="0" step="1" value="${l.cantidad ?? 1}" aria-label="Partida ${i + 1}: cantidad"></td>
         <td data-l="Materiales"><input class="inp-mat num${fijo ? " fijo" : ""}" type="number" inputmode="decimal" min="0" step="0.01" value="${l.materiales ?? ""}" placeholder="${fijo ? "Consultar" : "0.00"}" aria-label="Partida ${i + 1}: materiales"${fijo ? ` readonly title="Precio de la lista: lo define Dirección"` : ""}></td>
-        <td data-l="M.O."><input class="inp-mo num" type="number" inputmode="decimal" min="0" step="0.01" value="${Number(l.mano_obra) ? l.mano_obra : ""}" placeholder="0.00" aria-label="Partida ${i + 1}: mano de obra"></td>
+        <td data-l="Mano de obra"><input class="inp-mo num" type="number" inputmode="decimal" min="0" step="0.01" value="${Number(l.mano_obra) ? l.mano_obra : ""}" placeholder="0.00" aria-label="Partida ${i + 1}: mano de obra"></td>
         <td class="tot">${u.mxn(total)}</td>
         <td class="td-acc">${verCostos ? `<button class="btn-icono" data-costo="${i}" title="Proveedor y costo (interno)" aria-label="Proveedor y costo">${I("proveedor", 16)}</button>` : ""}<button class="btn-icono" data-quitar="${i}" title="Quitar partida" aria-label="Quitar partida">${I("borrar", 16)}</button></td>
       </tr>`;

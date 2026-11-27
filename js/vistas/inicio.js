@@ -101,7 +101,7 @@
                 <small>${u.fFecha(fch)}${f.id === "cierre" ? ` · <span class="insignia etapa-${c.etapa}">${db.etapa(c.etapa).t}</span>` : ""}${db.requiereSeguimiento(c) ? `<i class="punto" title="Pide seguimiento"></i>` : ""}</small></a>`; }).join("") || `<p class="pipe-vacia">Vacía</p>`}
               ${l.length > 3 ? `<a class="pipe-mas" href="#/cotizaciones">+ ${l.length - 3} más</a>` : ""}</div></div>`;
           }).join("")}</div>
-          <p class="pie-tarjeta tenue" style="font-size:12px">Cierre muestra lo cerrado en ${nombreMes(estado.mes)} (cámbialo en «Cómo va el mes»). Ciclo promedio, de que llegó a que se cerró: <b>${dias1(M.ciclo)}</b>.</p>
+          <p class="pie-tarjeta tenue" style="font-size:12px">Cierre muestra lo cerrado en ${nombreMes(estado.mes)} (cámbialo en «Cómo va el mes»). Ciclo promedio, de que llegó a que se cerró: <b>${dias1(M.ciclo)}</b></p>
         </div>`;
       })();
 

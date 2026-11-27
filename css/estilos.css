@@ -1079,3 +1079,5 @@ body.soltando .soltar-capa { display: grid; place-items: center; position: fixed
 }
 .datos-ficha { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
 button.enlace { background: none; border: 0; padding: 0; color: #1857BF; font: inherit; font-size: inherit; cursor: pointer; text-decoration: underline; }
+.partidas .pista-precio .txt-rojo { color: var(--rojo); }
+.partidas .pista-precio .txt-ambar { color: var(--ambar); }

@@ -4,7 +4,13 @@
 (function (CRM) {
   "use strict";
   const u = CRM.u, db = CRM.db;
-  const VERSION = 2;
+  const VERSION = 3;
+
+  /* Versión 3: José Luis Barrera es el dueño (Director General), no el gerente. */
+  function v3(t) {
+    const jl = t.usuarios.find((x) => x.id_usuario === "US02" || /barrera/i.test(x.nombre || ""));
+    if (jl && (!jl.puesto || /gerencia/i.test(jl.puesto))) jl.puesto = "Director General";
+  }
 
   /* Número estable a partir de un texto: los datos de demostración salen iguales en cada equipo. */
   const h = (s) => { let x = 2166136261; for (const ch of String(s)) { x ^= ch.charCodeAt(0); x = Math.imul(x, 16777619); } return (x >>> 0); };
@@ -13,14 +19,16 @@
   db.migrar = function () {
     const t = db.t;
     t.config = t.config || {};
-    if ((t.config.version_esquema || 1) >= VERSION) return false;
+    const actual = t.config.version_esquema || 1;
+    if (actual >= VERSION) return false;
+    if (actual === 2) { v3(t); t.config.version_esquema = VERSION; db.cambio(); return true; }
     const hoy = u.hoyISO();
     const cats = (t.config.catalogos = t.config.catalogos || {});
 
     /* 1. Usuarios y roles (quién ve qué). */
     const usuarios = [
       { id_usuario: "US01", nombre: "Dulce Belen Arias", rol: "Ventas", puesto: "Ejecutiva de ventas · Remolques", linea: "Remolques y dollies" },
-      { id_usuario: "US02", nombre: "Jose Luis Barrera B", rol: "Dirección", puesto: "Gerencia de Comercialización y Servicio" },
+      { id_usuario: "US02", nombre: "Jose Luis Barrera B", rol: "Dirección", puesto: "Director General" },
       { id_usuario: "US03", nombre: "Efren Sanchez", rol: "Ventas", puesto: "Ejecutivo de ventas · Diésel", linea: "Diésel / tracto" },
       { id_usuario: "US04", nombre: "Felipe Molina Vega", rol: "Compras", puesto: "Compras" },
       { id_usuario: "US05", nombre: "Diana Jacinto", rol: "Marketing", puesto: "Marketing y contenido" },
@@ -120,6 +128,7 @@
       });
     }
 
+    v3(t);
     t.config.version_esquema = VERSION;
     db.cambio();
     return true;
